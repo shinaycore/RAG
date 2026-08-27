@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-PDF RAG Chatbot</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+
+  <!-- ===== SETTINGS MODAL ===== -->
+  <div id="modal-overlay" class="modal-overlay hidden">
+    <div class="modal">
+      <h2>⚙️ Settings</h2>
+      <label for="api-key-input">OpenRouter API Key (BYOK)</label>
+      <input type="password" id="api-key-input" placeholder="sk-or-v1-..." />
+      <div class="modal-actions">
+        <button id="save-key-btn" class="btn btn-primary">Save Key</button>
+        <button id="close-modal-btn" class="btn btn-ghost">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== LAYOUT ===== -->
+  <div class="app-layout">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h1 class="logo">📄 RAG Chat</h1>
+        <button id="settings-btn" class="btn btn-icon" title="Settings">⚙️</button>
+      </div>
+
+      <!-- Upload Zone -->
+      <div id="drop-zone" class="drop-zone">
+        <p>📂 Drag & drop PDFs here</p>
+        <p class="hint">or</p>
+        <label for="file-input" class="btn btn-primary">Browse Files</label>
+        <input type="file" id="file-input" accept=".pdf" multiple hidden />
+      </div>
+
+      <!-- Upload Status -->
+      <div id="upload-status" class="upload-status hidden"></div>
+
+      <!-- Document List -->
+      <div class="doc-list-header">
+        <span>Indexed Documents</span>
+        <span id="chunk-count" class="badge">— chunks</span>
+      </div>
+      <ul id="doc-list" class="doc-list">
+        <li class="doc-item placeholder">Loading...</li>
+      </ul>
+
+      <!-- New Chat Button -->
+      <button id="new-chat-btn" class="btn btn-ghost sidebar-bottom">+ New Chat</button>
+    </aside>
+
+    <!-- MAIN CHAT AREA -->
+    <main class="chat-area">
+      <div class="chat-header">
+        <span id="chat-title">Ask anything about your documents</span>
+      </div>
+
+      <!-- Messages -->
+      <div id="messages" class="messages">
+        <div class="message assistant">
+          <div class="bubble">
+            👋 Welcome! Upload PDFs using the sidebar, then ask me anything about them.
+          </div>
+        </div>
+      </div>
+
+      <!-- Input Bar -->
+      <div class="input-bar">
+        <textarea
+          id="query-input"
+          placeholder="Ask a question about your documents..."
+          rows="1"
+        ></textarea>
+        <button id="send-btn" class="btn btn-primary">Send</button>
+      </div>
+    </main>
+
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

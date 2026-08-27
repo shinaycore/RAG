@@ -21,6 +21,19 @@ class Embedder:
 
         log.info(f"Embedder initialized (model={model_name}, batch_size={batch_size})")
 
+    def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        """
+        Generates embeddings for a list of strings, in batches.
+        """
+        if not texts:
+            return []
+        embeddings = self._model.encode(
+            texts,
+            batch_size=self.batch_size,
+            show_progress_bar=len(texts) > self.batch_size,
+        )
+        return embeddings.tolist()
+
     def embed_chunks(self, chunks: list[Chunk]) -> list[list[float]]:
         """
         Generates embeddings for a list of chunks, in batches.
@@ -28,15 +41,25 @@ class Embedder:
         """
         log.info(f"Embedding {len(chunks)} chunks")
         texts = [chunk.text for chunk in chunks]
-
-        embeddings = self._model.encode(
-            texts,
-            batch_size=self.batch_size,
-            show_progress_bar=True,
-        )
-
+        embeddings = self.embed_texts(texts)
         log.info(f"Generated {len(embeddings)} embeddings")
-        return embeddings.tolist()
+        return embeddings
+
+    def embed_query(self, query: str) -> list[float]:
+        """
+        Generates an embedding vector for a single query string.
+        """
+        embedding = self._model.encode(query)
+        return embedding.tolist()
+
+    def save_embeddings(
+        self,
+        chunks: list[Chunk],
+        embeddings: list[list[float]],
+        output_path: str | Path,
+    ) -> None:
+        save_embeddings_to_json(chunks, embeddings, output_path)
+
 
 def save_embeddings_to_json(
     chunks: list[Chunk],
