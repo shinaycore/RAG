@@ -12,12 +12,23 @@ dependencies = [
     "tiktoken (>=0.13.0,<0.14.0)",
     "pymupdf (>=1.28.2,<2.0.0)",
     "sentence-transformers (>=5.7.0,<6.0.0)",
+    "torch (>=2.11.0)",
     "chromadb (>=1.5.9,<2.0.0)",
     "httpx (>=0.28.1,<0.29.0)",
     "python-dotenv (>=1.2.3,<2.0.0)",
     "fastapi (>=0.115.0)",
     "uvicorn[standard] (>=0.52.4,<0.53.0)",
     "python-multipart (>=0.0.20)"
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu" },
 ]
 
 [tool.poetry]
