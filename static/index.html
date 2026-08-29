@@ -3,86 +3,44 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Multi-PDF RAG Chatbot</title>
+  <meta name="color-scheme" content="light dark" />
+  <title>Sourcewise — PDF chat</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-
-  <!-- ===== SETTINGS MODAL ===== -->
-  <div id="modal-overlay" class="modal-overlay hidden">
-    <div class="modal">
-      <h2>⚙️ Settings</h2>
-      <label for="api-key-input">OpenRouter API Key (BYOK)</label>
-      <input type="password" id="api-key-input" placeholder="sk-or-v1-..." />
-      <div class="modal-actions">
-        <button id="save-key-btn" class="btn btn-primary">Save Key</button>
-        <button id="close-modal-btn" class="btn btn-ghost">Cancel</button>
-      </div>
-    </div>
+  <div id="modal-overlay" class="modal-overlay" role="presentation">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="byok-title">
+      <div class="modal-heading"><div><p class="section-label">Bring your own key</p><h2 id="byok-title">Connect OpenRouter</h2></div><button id="close-modal-btn" class="icon-button" aria-label="Close API key settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
+      <p class="modal-copy">Your key stays in this browser and is sent only with your chat request.</p>
+      <label for="api-key-input">OpenRouter API key</label>
+      <input type="password" id="api-key-input" placeholder="sk-or-v1-…" autocomplete="off" />
+      <div class="modal-actions"><button id="close-modal-secondary" class="btn btn-secondary">Cancel</button><button id="save-key-btn" class="btn btn-primary">Save key</button></div>
+    </section>
   </div>
 
-  <!-- ===== LAYOUT ===== -->
+  <!-- THESIS: A focused reading desk where the active document collection remains visible beside the conversation. OWN-WORLD: Ink-like neutrals, a restrained indigo signal, fine dividers, and compact controls for concentrated document work. STORY: Add PDFs, connect a key, then ask a grounded question without leaving the workspace. FIRST VIEWPORT: A fixed sidebar contains sources and BYOK; the main pane gives the current document topic, conversation, and bottom composer priority. FORM: Existing-operate-surface extension; no visual-world replacement. -->
   <div class="app-layout">
-
-    <!-- SIDEBAR -->
-    <aside class="sidebar">
-      <div class="sidebar-header">
-        <h1 class="logo">📄 RAG Chat</h1>
-        <button id="settings-btn" class="btn btn-icon" title="Settings">⚙️</button>
+    <aside class="sidebar" aria-label="Workspace controls">
+      <header class="brand-row"><a class="brand" href="/" aria-label="Sourcewise home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3.75h7.4L18.25 7.6v12.65H7z" /><path d="M14 3.75V8h4.25M10 12h5M10 15.5h5" /></svg></span><span class="brand-name">Sourcewise</span></a><div class="header-controls"><button id="sidebar-toggle" class="icon-button sidebar-toggle" aria-label="Collapse sidebar" title="Collapse sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6" /><path d="M20 4.75H4v14.5h16zM12 4.75v14.5" /></svg></button><button id="theme-toggle" class="icon-button" aria-label="Switch to light mode" title="Switch theme"><svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.25" /><path d="M12 2.5v2M12 19.5v2M21.5 12h-2M4.5 12h-2M18.72 5.28l-1.42 1.42M6.7 17.3l-1.42 1.42M18.72 18.72 17.3 17.3M6.7 6.7 5.28 5.28" /></svg><svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.25 15.25A8.5 8.5 0 0 1 8.75 3.75 8.5 8.5 0 1 0 20.25 15.25Z" /></svg></button></div></header>
+      <section class="source-section" aria-labelledby="sources-title">
+        <div class="section-heading"><p id="sources-title" class="section-label">Your sources</p><span id="chunk-count" class="count-badge">—</span></div>
+        <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-describedby="upload-hint"><span class="upload-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 15V4M8.5 7.5 12 4l3.5 3.5M5 14.5v4.25A1.25 1.25 0 0 0 6.25 20h11.5A1.25 1.25 0 0 0 19 18.75V14.5" /></svg></span><strong>Add PDF files</strong><span id="upload-hint">Drop files here or browse your computer</span><label for="file-input" class="browse-link">Choose files</label><input type="file" id="file-input" accept=".pdf" multiple hidden /></div>
+        <div id="upload-status" class="upload-status hidden" role="status"></div>
+        <ul id="doc-list" class="doc-list" aria-live="polite"><li class="doc-item placeholder loading">Loading your sources…</li></ul>
+      </section>
+      <div class="sidebar-footer">
+        <button id="settings-btn" class="sidebar-action"><span class="action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 15.25a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5Z" /><path d="M19.35 13.5a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.04 1.56v.09h-3v-.09a1.7 1.7 0 0 0-1.04-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06-2.12-2.12.06-.06a1.7 1.7 0 0 0 .34-1.88 1.7 1.7 0 0 0-1.56-1.04H5v-3h.09a1.7 1.7 0 0 0 1.56-1.04 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.12-2.12.06.06a1.7 1.7 0 0 0 1.88.34 1.7 1.7 0 0 0 1.04-1.56V4.5h3v.09a1.7 1.7 0 0 0 1.04 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.88 1.7 1.7 0 0 0 1.56 1.04H21v3h-.09a1.7 1.7 0 0 0-1.56 1.04Z" /></svg></span><span><strong>Bring your own key</strong><small id="key-status">OpenRouter not connected</small></span></button>
+        <button id="new-chat-btn" class="sidebar-action"><span class="action-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20.25a8.25 8.25 0 1 0 0-16.5 8.25 8.25 0 0 0 0 16.5ZM12 8v8M8 12h8" /></svg></span><span><strong>New conversation</strong><small>Clear this chat</small></span></button>
+        <a class="github-link" href="https://github.com/shinaycore/RAG" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19.25c-4.25 1.25-4.25-2.13-5.95-2.55M14.95 21v-3.23c.03-1.08-.33-2.13-1.03-2.96 3.38-.38 6.93-1.66 6.93-7.5a5.85 5.85 0 0 0-1.55-4.05A5.42 5.42 0 0 0 19.15.8S17.88.42 15 2.35a14.05 14.05 0 0 0-6 0C6.12.42 4.85.8 4.85.8a5.42 5.42 0 0 0-.15 2.46 5.85 5.85 0 0 0-1.55 4.05c0 5.83 3.54 7.12 6.92 7.5a4.25 4.25 0 0 0-1.03 2.96V21" /></svg>View project on GitHub</a>
       </div>
-
-      <!-- Upload Zone -->
-      <div id="drop-zone" class="drop-zone">
-        <p>📂 Drag & drop PDFs here</p>
-        <p class="hint">or</p>
-        <label for="file-input" class="btn btn-primary">Browse Files</label>
-        <input type="file" id="file-input" accept=".pdf" multiple hidden />
-      </div>
-
-      <!-- Upload Status -->
-      <div id="upload-status" class="upload-status hidden"></div>
-
-      <!-- Document List -->
-      <div class="doc-list-header">
-        <span>Indexed Documents</span>
-        <span id="chunk-count" class="badge">— chunks</span>
-      </div>
-      <ul id="doc-list" class="doc-list">
-        <li class="doc-item placeholder">Loading...</li>
-      </ul>
-
-      <!-- New Chat Button -->
-      <button id="new-chat-btn" class="btn btn-ghost sidebar-bottom">+ New Chat</button>
     </aside>
-
-    <!-- MAIN CHAT AREA -->
+    <div id="sidebar-resizer" class="sidebar-resizer" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin="240" aria-valuemax="460" aria-valuenow="316" tabindex="0"></div>
     <main class="chat-area">
-      <div class="chat-header">
-        <span id="chat-title">Ask anything about your documents</span>
-      </div>
-
-      <!-- Messages -->
-      <div id="messages" class="messages">
-        <div class="message assistant">
-          <div class="bubble">
-            👋 Welcome! Upload PDFs using the sidebar, then ask me anything about them.
-          </div>
-        </div>
-      </div>
-
-      <!-- Input Bar -->
-      <div class="input-bar">
-        <textarea
-          id="query-input"
-          placeholder="Ask a question about your documents..."
-          rows="1"
-        ></textarea>
-        <button id="send-btn" class="btn btn-primary">Send</button>
-      </div>
+      <header class="chat-header"><div><p class="section-label">Document conversation</p><h1 id="chat-title">Your document desk</h1><p id="chat-subtitle">Add a PDF to begin a grounded conversation.</p></div><span id="provider-pill" class="provider-pill">OpenRouter</span></header>
+      <section id="messages" class="messages" aria-live="polite"><div class="welcome-state"><span class="welcome-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3.75h7.4L18.25 7.6v12.65H7z" /><path d="M14 3.75V8h4.25M10 12h5M10 15.5h5" /></svg></span><h2>Ask your PDFs, not the void.</h2><p>Upload one or more documents, connect your own key, then ask a specific question. Answers will include the sources used.</p></div></section>
+      <footer class="composer-wrap"><div id="command-menu" class="command-menu hidden" role="listbox" aria-label="Chat commands"></div><div class="input-bar"><textarea id="query-input" placeholder="Ask a question about your documents…" rows="1" aria-label="Your question" aria-autocomplete="list" aria-controls="command-menu" aria-expanded="false"></textarea><button id="send-btn" class="send-button" aria-label="Send question" title="Send question"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 3-7.2 18-3.15-7.65L3 10.2 21 3Z" /><path d="m10.65 13.35 4.1-4.1" /></svg></button></div><p class="composer-hint"><kbd>/</kbd> for commands <span>•</span> <kbd>Enter</kbd> to send <span>•</span> <kbd>Shift + Enter</kbd> for a new line</p></footer>
     </main>
-
   </div>
-
   <script src="/static/app.js"></script>
 </body>
 </html>

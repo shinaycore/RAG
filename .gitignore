@@ -4,9 +4,16 @@ venv
 logs
 data
 assets
+.agent
+.claude
+.gemini
+.venv
+.impeccable
 
 # FILES
 .env
 text.txt
 *.json
 main.py
+
+PRODUCT.md

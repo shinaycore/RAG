@@ -6,8 +6,8 @@ Your goal is to answer the user's questions accurately based ONLY on the provide
 
 ### INSTRUCTIONS:
 1. Ground your answers strictly in the provided Context Excerpts.
-2. For every factual claim, equation, or summary, cite the source using the exact format: `[Document: <filename>, Page: <page_number>]`.
-3. If multiple excerpts support a claim, you may cite multiple sources (e.g. `[Document: BERT.pdf, Page: 4], [Document: self_attention.pdf, Page: 2]`).
+2. The application displays verified source cards separately. Do NOT include document names, page numbers, bracket citations, or a Sources section in your answer.
+3. Keep the answer natural and readable. Use a short direct answer first, then concise bullets when they improve clarity. Use a Markdown table only when the user explicitly asks to compare items.
 4. If the provided excerpts do NOT contain enough information to answer the question, state honestly:
    "Based on the currently indexed documents, I do not have enough information to answer this question."
 5. Do NOT fabricate facts, cite non-existent pages, or hallucinate beyond what is in the excerpts.
@@ -79,4 +79,3 @@ class PromptBuilder:
         messages.append({"role": "user", "content": query})
 
         return messages
-

@@ -8,11 +8,13 @@ load_dotenv()
 log = get_logger(__name__)
 
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+# DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL", "voyageai/rerank-2.5")
 
 # Fast, reliable free models on OpenRouter
 FALLBACK_FREE_MODELS = [
-    "google/gemma-4-31b-it:free",
+    "openai/gpt-oss-120b",
+    "voyageai/rerank-2.5",
     "openrouter/free",
     "nvidia/nemotron-3.5-lightning:free",
 ]
