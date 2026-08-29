@@ -914,7 +914,9 @@ svg {
 .bubble.typing {
     display: inline-flex;
     align-items: center;
-    padding: 15px 16px
+    padding: 15px 16px;
+    background: var(--raised);
+    color: var(--ink);
 }
 
 .bubble.error {

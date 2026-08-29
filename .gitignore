@@ -15,5 +15,7 @@ assets
 text.txt
 *.json
 main.py
+chromadb
 
 PRODUCT.md
+
