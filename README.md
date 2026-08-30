@@ -41,8 +41,7 @@ FastAPI serves both the API endpoints (`/api/*`) and the static assets, so the e
 
 ## Demo
 You can try a live demo hosted on Render: https://rag-system-q8hj.onrender.com
- 
-<video src="video_demo.mp4" controls width="800" style="max-width:100%;"></video>
+
  
 ---
 
