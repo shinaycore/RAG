@@ -1,4 +1,4 @@
-from sentence_transformers import SentenceTransformer
+from huggingface_hub import InferenceClient
 from pathlib import Path
 from dataclasses import asdict
 import json
@@ -17,26 +17,25 @@ class Embedder:
     ):
         self.model_name = model_name
         self.batch_size = batch_size
-        self._model = SentenceTransformer(model_name)
+        self._client = InferenceClient()
 
-        log.info(f"Embedder initialized (model={model_name}, batch_size={batch_size})")
+        log.info(f"Embedder initialized (model={model_name}, batch_size={batch_size}, backend=HF Inference API)")
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         """
-        Generates embeddings for a list of strings, in batches.
+        Generates embeddings for a list of strings via the HF Inference API.
         """
         if not texts:
             return []
-        embeddings = self._model.encode(
-            texts,
-            batch_size=self.batch_size,
-            show_progress_bar=len(texts) > self.batch_size,
-        )
-        return embeddings.tolist()
+        embeddings = [
+            self._client.feature_extraction(text, model=self.model_name).tolist()
+            for text in texts
+        ]
+        return embeddings
 
     def embed_chunks(self, chunks: list[Chunk]) -> list[list[float]]:
         """
-        Generates embeddings for a list of chunks, in batches.
+        Generates embeddings for a list of chunks.
         Returns a list of embedding vectors, in the same order as the input chunks.
         """
         log.info(f"Embedding {len(chunks)} chunks")
@@ -49,8 +48,7 @@ class Embedder:
         """
         Generates an embedding vector for a single query string.
         """
-        embedding = self._model.encode(query)
-        return embedding.tolist()
+        return self._client.feature_extraction(query, model=self.model_name).tolist()
 
     def save_embeddings(
         self,
