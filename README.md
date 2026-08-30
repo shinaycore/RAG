@@ -14,6 +14,7 @@ A lightweight **multi‑PDF conversational Retrieval‑Augmented Generation (RAG
 ## Table of Contents
 - [Features](#features)
 - [Demo](#demo)
+- [Architecture](#architecture)
 - [Quick Start (local development)](#quick-start-local-development)
 - [Environment Variables](#environment-variables)
 - [Running the UI](#running-the-ui)
@@ -44,6 +45,12 @@ The application consists of three main components:
 
 FastAPI serves both the API endpoints (`/api/*`) and the static assets, so the entire stack runs as a single process on Render. The vector store lives on a persistent disk, allowing the indexed documents to survive redeploys.
 
+---
+## Architecture
+
+![RAG Architecture](RAG_architecture.png)
+
+---
 ## Demo
 You can try a live demo hosted on Render: https://rag-system-q8hj.onrender.com
 
