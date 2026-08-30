@@ -1,5 +1,10 @@
 # RAG PDF Chat
 
+![Python](https://img.shields.io/badge/python-3.10+-blue.svg)
+![FastAPI](https://img.shields.io/badge/FastAPI-005571?logo=fastapi)
+![License](https://img.shields.io/github/license/shinaycore/RAG)
+![Last Commit](https://img.shields.io/github/last-commit/shinaycore/RAG)
+
 ![Demo Screenshot](demo_screenshot.png)
 
 A lightweight **multi‑PDF conversational Retrieval‑Augmented Generation (RAG)** web app built with **FastAPI**, **ChromaDB**, and **LangChain**. Users can upload PDFs, have the documents indexed, and chat with the content using an LLM (OpenRouter via BYOK).
