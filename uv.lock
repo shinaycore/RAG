@@ -1509,7 +1509,7 @@ wheels = [
 [[package]]
 name = "rag-system"
 version = "0.1.0"
-source = { editable = "." }
+source = { virtual = "." }
 dependencies = [
     { name = "chromadb" },
     { name = "fastapi" },

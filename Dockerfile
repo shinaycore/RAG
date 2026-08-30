@@ -1,18 +1,17 @@
 FROM python:3.14-slim
 
-# Install Poetry
-RUN pip install poetry
-
-# Poetry: don't create a separate venv, install directly into the container's Python
-ENV POETRY_VIRTUALENVS_CREATE=false
+# Install uv
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 WORKDIR /app
 
-# Copy only dependency files first (enables layer caching)
-COPY pyproject.toml poetry.lock ./
-RUN poetry install --no-root --no-interaction
+# Copy dependency files first (enables layer caching)
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-editable
 
 # Now copy the actual source code
 COPY . .
 
-CMD ["python", "-m", "main"]
+EXPOSE 8000
+
+CMD ["sh", "-c", "uv run uvicorn app:app --host 0.0.0.0 --port ${PORT:-8000}"]
