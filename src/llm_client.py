@@ -46,20 +46,19 @@ def clean_llm_output(text: str) -> str:
     for pattern in thinking_starters:
         match = re.search(pattern, cleaned, re.IGNORECASE)
         if match:
-            remainder = cleaned[match.end():]
+            remainder = cleaned[match.end() :]
             # Find where the actual answer starts
             answer_start = re.search(
                 r"\n\s*(?:Draft:|Final Answer:|Answer:|-{3,}|\*{3,}|#{1,3} )",
                 remainder,
             )
             if answer_start:
-                extracted = remainder[answer_start.end():].strip()
+                extracted = remainder[answer_start.end() :].strip()
                 # Remove a leading "Draft:" label if present
                 cleaned = re.sub(r"^Draft:\s*", "", extracted).strip()
             break
 
     return cleaned.strip()
-
 
 
 class LLMClient:
@@ -73,13 +72,16 @@ class LLMClient:
         default_api_key: str | None = None,
         default_model: str | None = None,
         timeout: float | None = None,
+        site_url: str | None = None,
+        site_name: str | None = None,
     ):
+        # None means "use the setting"; an empty key means "no server key".
         settings = get_settings()
-        self.default_api_key = default_api_key or settings.openrouter_api_key
+        self.default_api_key = settings.openrouter_api_key if default_api_key is None else default_api_key
         self.default_model = default_model or settings.openrouter_model
         self.timeout = timeout or settings.llm_timeout_seconds
-        self.site_url = settings.site_url
-        self.site_name = settings.site_name
+        self.site_url = site_url or settings.site_url
+        self.site_name = site_name or settings.site_name
 
     async def generate_response(
         self,
@@ -160,7 +162,9 @@ class LLMClient:
 
                     raw_content = choices[0]["message"].get("content")
                     if not raw_content:
-                        log.warning(f"Model '{current_model}' returned null/empty content. Trying fallback...")
+                        log.warning(
+                            f"Model '{current_model}' returned null/empty content. Trying fallback..."
+                        )
                         last_error = ValueError(f"Model '{current_model}' returned null content.")
                         continue
 

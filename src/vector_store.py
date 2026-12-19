@@ -4,9 +4,9 @@ import time
 
 import chromadb
 
+from config.logger import get_logger
 from src.config import get_settings
 from src.models import Chunk
-from config.logger import get_logger
 
 log = get_logger(__name__)
 
@@ -27,9 +27,7 @@ class VectorStore:
             metadata={"hnsw:space": "cosine"},
         )
 
-        log.info(
-            f"VectorStore initialized (collection={collection_name}, path={persist_directory})"
-        )
+        log.info(f"VectorStore initialized (collection={collection_name}, path={persist_directory})")
 
     def add_chunks(self, chunks: list[Chunk], embeddings: list[list[float]]) -> None:
         """
@@ -43,10 +41,7 @@ class VectorStore:
 
         ids = [chunk.chunk_id for chunk in chunks]
         documents = [chunk.text for chunk in chunks]
-        metadatas = [
-            {"page_number": chunk.page_number, "source": chunk.source}
-            for chunk in chunks
-        ]
+        metadatas = [{"page_number": chunk.page_number, "source": chunk.source} for chunk in chunks]
 
         self._collection.upsert(
             ids=ids,
@@ -87,14 +82,16 @@ class VectorStore:
                 dist = distances[i] if i < len(distances) else None
                 score = 1.0 - dist if dist is not None else None  # Cosine similarity score
 
-                formatted_results.append({
-                    "chunk_id": chunk_id,
-                    "text": docs[i] if i < len(docs) else "",
-                    "source": meta.get("source", "unknown"),
-                    "page_number": meta.get("page_number", 1),
-                    "distance": dist,
-                    "score": score,
-                })
+                formatted_results.append(
+                    {
+                        "chunk_id": chunk_id,
+                        "text": docs[i] if i < len(docs) else "",
+                        "source": meta.get("source", "unknown"),
+                        "page_number": meta.get("page_number", 1),
+                        "distance": dist,
+                        "score": score,
+                    }
+                )
 
         return formatted_results
 
@@ -113,7 +110,7 @@ class VectorStore:
         """
         all_records = self._collection.get(include=["metadatas"])
         metadatas = all_records.get("metadatas", [])
-        
+
         source_counts: dict[str, int] = {}
         for meta in metadatas:
             if meta and "source" in meta:

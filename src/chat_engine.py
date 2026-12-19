@@ -2,12 +2,12 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
+from config.logger import get_logger
 from src.config import get_settings
 from src.embedding import Embedder
-from src.vector_store import VectorStore
 from src.llm_client import LLMClient
 from src.prompt_builder import PromptBuilder
-from config.logger import get_logger
+from src.vector_store import VectorStore
 
 log = get_logger(__name__)
 
@@ -169,4 +169,3 @@ class ChatEngine:
             session_id=session_id,
             model_used=active_model,
         )
-

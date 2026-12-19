@@ -13,6 +13,5 @@ results = vs.search(q_emb, n_results=5)
 print("\n--- BGE Instruction Search Results ---")
 for r in results:
     print(f"[{r['source']} - Page {r['page_number']}] (Score: {r['score']:.4f})")
-    print(r['text'][:200])
+    print(r["text"][:200])
     print("-" * 50)
-

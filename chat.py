@@ -1,8 +1,8 @@
 import asyncio
 
 from rich.console import Console
-from rich.panel import Panel
 from rich.markdown import Markdown
+from rich.panel import Panel
 from rich.prompt import Prompt
 
 from config.logger import get_logger
@@ -26,7 +26,9 @@ async def main():
     api_key = settings.openrouter_api_key.strip()
     if not api_key:
         console.print("[yellow]Notice: No OPENROUTER_API_KEY found in .env file.[/yellow]")
-        api_key = Prompt.ask("[bold green]Enter your OpenRouter API Key (sk-or-v1-...)[/bold green]", password=True)
+        api_key = Prompt.ask(
+            "[bold green]Enter your OpenRouter API Key (sk-or-v1-...)[/bold green]", password=True
+        )
         if not api_key:
             console.print("[red]API Key is required to chat with the LLM. Exiting.[/red]")
             return
@@ -42,7 +44,9 @@ async def main():
         count = stats["documents"].get(doc, 0)
         console.print(f"  • [cyan]{doc}[/cyan] ({count} chunks)")
 
-    console.print("\n[dim]Commands: [bold]/reset[/bold] (clear chat memory) | [bold]/exit[/bold] (quit)[/dim]\n")
+    console.print(
+        "\n[dim]Commands: [bold]/reset[/bold] (clear chat memory) | [bold]/exit[/bold] (quit)[/dim]\n"
+    )
 
     session_id = "cli_session"
 
@@ -61,7 +65,9 @@ async def main():
                 console.print("[yellow]Conversational memory cleared for this session.[/yellow]\n")
                 continue
 
-            with console.status("[bold green]Searching documents & generating answer...[/bold green]", spinner="dots"):
+            with console.status(
+                "[bold green]Searching documents & generating answer...[/bold green]", spinner="dots"
+            ):
                 response = await engine.query(
                     user_query=user_input,
                     session_id=session_id,
@@ -92,4 +98,3 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
-

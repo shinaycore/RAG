@@ -1,5 +1,6 @@
 # RAG PDF Chat
 
+[![CI](https://github.com/shinaycore/RAG/actions/workflows/ci.yml/badge.svg)](https://github.com/shinaycore/RAG/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.12+-blue.svg)
 ![FastAPI](https://img.shields.io/badge/FastAPI-005571?logo=fastapi)
 ![License](https://img.shields.io/github/license/shinaycore/RAG)
@@ -152,10 +153,23 @@ On the **free plan there is no persistent disk**: indexed documents are lost whe
 ## Testing
 
 ```bash
-uv run pytest
+uv run pytest --cov          # 90 tests, about 95% coverage
+uv run ruff check . && uv run ruff format --check .
 ```
 
-The tests fake the Hugging Face and OpenRouter APIs, so they run offline in about 10 seconds and cost nothing. They cover workspace isolation, upload limits, file-name handling, error codes, configuration, prompt building and session history.
+The tests fake the Hugging Face and OpenRouter APIs, so they run offline in about 15 seconds and need no keys. `create_app()` takes the settings and the embedder / LLM client as arguments, so each test builds its own app with fakes and a temporary database.
+
+| File | Covers |
+|---|---|
+| `tests/test_api.py` | Every route: workspace isolation, upload limits, file names, error codes, chat history, the paid-model guard, and that a slow request does not block others |
+| `tests/test_text_processing.py` | PDF extraction, whitespace cleaning, chunk size limits and overlap |
+| `tests/test_embedding_pipeline.py` | The embedder (with a fake HF client) and the ingestion pipeline, including failures |
+| `tests/test_vector_store.py` | Search, filtering, deletion, workspace ids and idle-workspace expiry |
+| `tests/test_chat.py` | Prompt building, session history and the similarity threshold |
+| `tests/test_llm_client.py` | Model fallback, timeouts, invalid keys and removal of reasoning text |
+| `tests/test_config.py` | Settings from defaults, environment and `.env` |
+
+GitHub Actions runs lint, the tests on Python 3.12 and 3.14 (failing below 80% coverage), and a Docker build that starts the container and checks it responds.
 
 `scripts/` holds manual checks that call the live APIs, such as listing free OpenRouter models or running sample questions end to end. See [scripts/README.md](scripts/README.md).
 
@@ -179,7 +193,7 @@ src/
   llm_client.py       OpenRouter client with free-model fallback
   errors.py           application errors and their HTTP status codes
 static/               web UI (HTML, CSS, JavaScript)
-test/                 offline pytest suite
+tests/                offline pytest suite
 scripts/              manual scripts that call live APIs
 docs/images/          architecture diagram and screenshot
 ```
@@ -209,7 +223,7 @@ docs/images/          architecture diagram and screenshot
 
 ## Contributing
 
-Pull requests are welcome. Please run `uv run pytest` before opening one.
+Pull requests are welcome. Please run `uv run ruff check .`, `uv run ruff format .` and `uv run pytest` before opening one.
 
 ## License
 

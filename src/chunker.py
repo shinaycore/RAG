@@ -1,11 +1,13 @@
+import json
+from dataclasses import asdict
+from pathlib import Path
+
 import tiktoken
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from pathlib import Path
-from dataclasses import asdict
-import json
 
-from src.models import Page, Chunk
 from config.logger import get_logger
+from src.models import Chunk, Page
+
 log = get_logger(__name__)
 
 
@@ -25,9 +27,7 @@ class TextChunker:
             length_function=self._token_length,
         )
 
-        log.info(
-            f"TextChunker initialized (chunk_size={chunk_size}, chunk_overlap={chunk_overlap})"
-        )
+        log.info(f"TextChunker initialized (chunk_size={chunk_size}, chunk_overlap={chunk_overlap})")
 
     def _token_length(self, text: str) -> int:
         """Counts tokens instead of characters, matching our embedding model's real limit."""
@@ -55,6 +55,7 @@ class TextChunker:
 
         log.info(f"Produced {len(chunks)} chunks from {len(pages)} pages ({skipped} tiny fragments skipped)")
         return chunks
+
 
 def save_chunks_to_json(chunks: list[Chunk], output_path: str | Path) -> None:
     """

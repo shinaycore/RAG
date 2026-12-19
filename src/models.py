@@ -8,6 +8,7 @@ class Page:
     text: str
     source: str
 
+
 @dataclass(slots=True)
 class Chunk:
     text: str

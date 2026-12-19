@@ -27,6 +27,7 @@ dependencies = [
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
+    "pytest-cov>=7.1.0",
     "respx>=0.22",
     "ruff>=0.8",
 ]
@@ -36,5 +37,25 @@ dev = [
 package = false
 
 [tool.pytest.ini_options]
-testpaths = ["test"]
+testpaths = ["tests"]
+pythonpath = ["."]
 asyncio_mode = "auto"
+
+[tool.coverage.run]
+source = ["src", "app", "config"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+# Line length is handled by `ruff format`; long strings (prompts, log messages) are left whole.
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "config", "src", "conftest"]

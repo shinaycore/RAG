@@ -1,101 +1,112 @@
+"""
+FastAPI app: routes, upload limits, workspaces and error handling.
+
+`create_app()` builds the app from a `Settings` object and optional
+components, so tests can run it with fakes. `uvicorn app:app` uses the
+module-level `app`, built from the environment / `.env`.
+"""
+
 import asyncio
 import os
 import re
 import unicodedata
 from contextlib import asynccontextmanager
-from typing import Annotated, Optional
+from dataclasses import dataclass
+from typing import Annotated
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, Path, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, HTTPException, Path, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from config.logger import get_logger
 from src.chat_engine import ChatEngine
-from src.config import get_settings
+from src.chunker import TextChunker
+from src.config import Settings, get_settings
+from src.embedding import Embedder
 from src.errors import DocumentLimitError, RAGError
-from src.pipeline import IngestionPipeline, IngestionResult
+from src.llm_client import LLMClient
+from src.pipeline import IngestionPipeline
 from src.vector_store import VectorStore, WorkspaceStores, is_valid_workspace_id
 
 log = get_logger(__name__)
 
-# Limits, paths and models come from src/config.py (environment or .env).
-settings = get_settings()
-
 PDF_MAGIC = b"%PDF-"
 SESSION_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 MAX_FILENAME_CHARS = 120
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+
 
 # ---------------------------------------------------------------------------
-# Shared application-wide singletons (initialized once at startup)
+# Services built once at startup
 # ---------------------------------------------------------------------------
-_pipeline: IngestionPipeline | None = None
-_chat_engine: ChatEngine | None = None
-_workspaces: WorkspaceStores | None = None
+@dataclass
+class Services:
+    settings: Settings
+    pipeline: IngestionPipeline
+    chat_engine: ChatEngine
+    workspaces: WorkspaceStores
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Initialize heavy singletons once at startup, release at shutdown."""
-    global _pipeline, _chat_engine, _workspaces
-    log.info("Starting up: loading embedder, vector store, and chat engine...")
-    _workspaces = WorkspaceStores(
+def build_services(
+    settings: Settings,
+    embedder: Embedder | None = None,
+    llm_client: LLMClient | None = None,
+) -> Services:
+    workspaces = WorkspaceStores(
         persist_directory=settings.chroma_db_path,
         ttl_seconds=settings.workspace_ttl_hours * 3600,
     )
-    default_store = VectorStore(persist_directory=settings.chroma_db_path, client=_workspaces.client)
-    _pipeline = IngestionPipeline(vector_store=default_store, max_pages=settings.max_pdf_pages)
-    _chat_engine = ChatEngine(
-        embedder=_pipeline.embedder,
+    # Store outside any workspace; the API always passes a workspace store.
+    default_store = VectorStore(persist_directory=settings.chroma_db_path, client=workspaces.client)
+    embedder = embedder or Embedder(model_name=settings.embedding_model, token=settings.hf_token)
+    pipeline = IngestionPipeline(
+        chunker=TextChunker(chunk_size=settings.chunk_size, chunk_overlap=settings.chunk_overlap),
+        embedder=embedder,
         vector_store=default_store,
+        max_pages=settings.max_pdf_pages,
     )
-    log.info("Application ready.")
-    yield
-    log.info("Shutting down.")
+    llm_client = llm_client or LLMClient(
+        default_api_key=settings.openrouter_api_key,
+        default_model=settings.openrouter_model,
+        timeout=settings.llm_timeout_seconds,
+        site_url=settings.site_url,
+        site_name=settings.site_name,
+    )
+    chat_engine = ChatEngine(embedder=embedder, vector_store=default_store, llm_client=llm_client)
+    return Services(settings, pipeline, chat_engine, workspaces)
+
+
+def get_services(request: Request) -> Services:
+    services = getattr(request.app.state, "services", None)
+    if services is None:
+        raise HTTPException(status_code=503, detail="Service is starting up.")
+    return services
+
+
+ServicesDep = Annotated[Services, Depends(get_services)]
+WorkspaceHeader = Annotated[str | None, Header(alias="X-Workspace-ID")]
 
 
 # ---------------------------------------------------------------------------
-# FastAPI App
-# ---------------------------------------------------------------------------
-# No CORS middleware: the frontend is served from this same origin, so other
-# websites have no reason to call this API from a browser.
-app = FastAPI(
-    title="Multi-PDF Conversational RAG API",
-    description=(
-        "Upload multiple PDFs, index them into ChromaDB, and chat with them "
-        "using OpenRouter free LLMs with BYOK (Bring Your Own Key) support. "
-        "Documents belong to a workspace, sent in the `X-Workspace-ID` header."
-    ),
-    version="1.1.0",
-    lifespan=lifespan,
-)
-
-
-@app.exception_handler(RAGError)
-async def rag_error_handler(request: Request, exc: RAGError) -> JSONResponse:
-    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
-
-
-# ---------------------------------------------------------------------------
-# Pydantic Schemas
+# Schemas
 # ---------------------------------------------------------------------------
 class ChatRequest(BaseModel):
     query: str = Field(min_length=1, max_length=2000)
     session_id: str = Field(pattern=SESSION_ID_PATTERN)
     workspace_id: str
-    api_key: Optional[str] = None
-    model: Optional[str] = Field(default=None, max_length=200)
-    top_k: int = Field(default_factory=lambda: settings.top_k, ge=1, le=20)
-    similarity_threshold: float = Field(
-        default_factory=lambda: settings.similarity_threshold, ge=0.0, le=1.0
-    )
-    filter_source: Optional[str] = None
+    api_key: str | None = None
+    model: str | None = Field(default=None, max_length=200)
+    # When omitted, TOP_K and SIMILARITY_THRESHOLD from the settings apply.
+    top_k: int | None = Field(default=None, ge=1, le=20)
+    similarity_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    filter_source: str | None = None
 
 
 class CitationSourceSchema(BaseModel):
     source: str
     page_number: int
-    score: Optional[float]
+    score: float | None
     text_preview: str
 
 
@@ -111,7 +122,7 @@ class IngestionResultSchema(BaseModel):
     pages_count: int
     chunks_count: int
     status: str
-    error_message: Optional[str]
+    error_message: str | None
     duration_seconds: float
 
 
@@ -127,34 +138,17 @@ class MessageSchema(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Dependency helpers
+# Helpers
 # ---------------------------------------------------------------------------
-def get_pipeline() -> IngestionPipeline:
-    if _pipeline is None:
-        raise HTTPException(status_code=503, detail="Pipeline not initialized.")
-    return _pipeline
-
-
-def get_chat_engine() -> ChatEngine:
-    if _chat_engine is None:
-        raise HTTPException(status_code=503, detail="Chat engine not initialized.")
-    return _chat_engine
-
-
-def get_workspace_store(workspace_id: str | None) -> VectorStore:
+def get_workspace_store(services: Services, workspace_id: str | None) -> VectorStore:
     """Returns the caller's own document collection."""
-    if _workspaces is None:
-        raise HTTPException(status_code=503, detail="Vector store not initialized.")
     if not workspace_id or not is_valid_workspace_id(workspace_id):
         raise HTTPException(
             status_code=400,
             detail="Missing or invalid workspace id (16-64 letters, digits or dashes).",
         )
-    _workspaces.sweep()
-    return _workspaces.get(workspace_id)
-
-
-WorkspaceHeader = Annotated[str | None, Header(alias="X-Workspace-ID")]
+    services.workspaces.sweep()
+    return services.workspaces.get(workspace_id)
 
 
 def safe_filename(name: str | None) -> str:
@@ -173,39 +167,39 @@ def safe_filename(name: str | None) -> str:
     return f"{stem}.{ext.lower()}" if ext else stem
 
 
-async def read_limited(upload: UploadFile, limit: int) -> bytes:
-    """Reads at most `limit` bytes; anything larger is rejected with 413."""
-    data = await upload.read(limit + 1)
-    if len(data) > limit:
+async def read_limited(upload: UploadFile, limit_bytes: int, limit_mb: float) -> bytes:
+    """Reads at most `limit_bytes`; anything larger is rejected with 413."""
+    data = await upload.read(limit_bytes + 1)
+    if len(data) > limit_bytes:
         raise HTTPException(
             status_code=413,
-            detail=f"'{safe_filename(upload.filename)}' is larger than {settings.max_upload_mb:g} MB.",
+            detail=f"'{safe_filename(upload.filename)}' is larger than {limit_mb:g} MB.",
         )
     return data
 
 
 # ---------------------------------------------------------------------------
-# Health Check
+# Routes
 # ---------------------------------------------------------------------------
-@app.get("/api/health", tags=["System"])
-async def health_check():
+router = APIRouter(prefix="/api")
+
+
+@router.get("/health", tags=["System"])
+async def health_check(services: ServicesDep):
     """Cheap liveness check: it does not touch the vector store."""
-    engine = get_chat_engine()
-    return {"status": "healthy", "model": engine.llm_client.default_model}
+    return {"status": "healthy", "model": services.chat_engine.llm_client.default_model}
 
 
-# ---------------------------------------------------------------------------
-# Upload & Ingest PDFs
-# ---------------------------------------------------------------------------
-@app.post(
-    "/api/upload",
+@router.post(
+    "/upload",
     response_model=list[IngestionResultSchema],
     tags=["Documents"],
     summary="Upload and index one or more PDF files",
 )
 async def upload_pdfs(
-    files: list[UploadFile] = File(...),
-    overwrite: bool = Form(False),
+    services: ServicesDep,
+    files: Annotated[list[UploadFile], File()],
+    overwrite: Annotated[bool, Form()] = False,
     workspace_id: WorkspaceHeader = None,
 ):
     """
@@ -214,8 +208,8 @@ async def upload_pdfs(
 
     - **overwrite**: If `true`, re-indexes the document even if it already exists.
     """
-    pipeline = get_pipeline()
-    store = get_workspace_store(workspace_id)
+    settings = services.settings
+    store = get_workspace_store(services, workspace_id)
 
     if not files:
         raise HTTPException(status_code=400, detail="No files provided.")
@@ -234,7 +228,7 @@ async def upload_pdfs(
                 status_code=415,
                 detail=f"'{name}' is not a PDF file. Only PDF uploads are supported.",
             )
-        data = await read_limited(f, settings.max_upload_bytes)
+        data = await read_limited(f, settings.max_upload_bytes, settings.max_upload_mb)
         if not data.startswith(PDF_MAGIC):
             raise HTTPException(
                 status_code=415,
@@ -250,10 +244,10 @@ async def upload_pdfs(
             f"({len(indexed)} already indexed). Remove some first."
         )
 
-    results: list[IngestionResult] = []
+    results = []
     for name, data in uploads:
         result = await asyncio.to_thread(
-            pipeline.ingest_pdf, data, filename=name, overwrite=overwrite, vector_store=store
+            services.pipeline.ingest_pdf, data, filename=name, overwrite=overwrite, vector_store=store
         )
         results.append(result)
         log.info(
@@ -274,39 +268,40 @@ async def upload_pdfs(
     ]
 
 
-# ---------------------------------------------------------------------------
-# Conversational Chat
-# ---------------------------------------------------------------------------
-@app.post(
-    "/api/chat",
+@router.post(
+    "/chat",
     response_model=ChatResponseSchema,
     tags=["Chat"],
     summary="Ask a question across the PDFs in your workspace",
 )
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, services: ServicesDep):
     """
     Send a question and receive a grounded answer with citations.
 
-    - **api_key**: Your OpenRouter API key (BYOK). If omitted, falls back to the server `.env` key.
+    - **api_key**: Your OpenRouter API key (BYOK). If omitted, falls back to the server key.
     - **session_id**: A unique string to track multi-turn conversation history.
     - **workspace_id**: The workspace whose documents are searched.
     - **filter_source**: Optional PDF filename to restrict retrieval to a single document.
     """
-    engine = get_chat_engine()
-    store = get_workspace_store(request.workspace_id)
+    settings = services.settings
+    store = get_workspace_store(services, request.workspace_id)
 
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query must not be empty.")
 
-    # MissingAPIKeyError, InvalidAPIKeyError and LLMUnavailableError are turned
-    # into 400 / 401 / 502 responses by rag_error_handler.
-    response = await engine.query(
+    # MissingAPIKeyError, InvalidAPIKeyError and LLMUnavailableError become
+    # 400 / 401 / 502 responses through rag_error_handler.
+    response = await services.chat_engine.query(
         user_query=request.query,
         session_id=request.session_id,
         api_key=request.api_key or None,
         model=request.model or None,
-        top_k=request.top_k,
-        similarity_threshold=request.similarity_threshold,
+        top_k=request.top_k or settings.top_k,
+        similarity_threshold=(
+            settings.similarity_threshold
+            if request.similarity_threshold is None
+            else request.similarity_threshold
+        ),
         filter_source=request.filter_source,
         vector_store=store,
     )
@@ -327,34 +322,31 @@ async def chat(request: ChatRequest):
     )
 
 
-# ---------------------------------------------------------------------------
-# Document Management
-# ---------------------------------------------------------------------------
-@app.get(
-    "/api/documents",
+@router.get(
+    "/documents",
     response_model=DocumentStatsSchema,
     tags=["Documents"],
     summary="List the documents in your workspace",
 )
-async def get_documents(workspace_id: WorkspaceHeader = None):
+async def get_documents(services: ServicesDep, workspace_id: WorkspaceHeader = None):
     """Returns the PDF names in your workspace and their chunk counts."""
-    store = get_workspace_store(workspace_id)
+    store = get_workspace_store(services, workspace_id)
     stats = await asyncio.to_thread(store.get_stats)
     return DocumentStatsSchema(**stats)
 
 
-@app.delete(
-    "/api/documents/{filename}",
+@router.delete(
+    "/documents/{filename}",
     response_model=MessageSchema,
     tags=["Documents"],
     summary="Delete a PDF from your workspace",
 )
-async def delete_document(filename: str, workspace_id: WorkspaceHeader = None):
+async def delete_document(filename: str, services: ServicesDep, workspace_id: WorkspaceHeader = None):
     """
     Removes all indexed chunks for the specified PDF from your workspace.
     The filename must match exactly as stored (e.g., `BERT.pdf`).
     """
-    store = get_workspace_store(workspace_id)
+    store = get_workspace_store(services, workspace_id)
     deleted_count = await asyncio.to_thread(store.delete_source, filename)
     if deleted_count == 0:
         raise HTTPException(
@@ -364,42 +356,81 @@ async def delete_document(filename: str, workspace_id: WorkspaceHeader = None):
     return MessageSchema(message=f"Deleted {deleted_count} chunks for '{filename}'.")
 
 
-@app.delete(
-    "/api/documents",
+@router.delete(
+    "/documents",
     response_model=MessageSchema,
     tags=["Documents"],
     summary="Clear all documents in your workspace",
 )
-async def clear_all_documents(workspace_id: WorkspaceHeader = None):
+async def clear_all_documents(services: ServicesDep, workspace_id: WorkspaceHeader = None):
     """Permanently deletes all documents in your workspace (no one else's)."""
-    store = get_workspace_store(workspace_id)
+    store = get_workspace_store(services, workspace_id)
     await asyncio.to_thread(store.clear)
     return MessageSchema(message="All documents in your workspace have been cleared.")
 
 
-# ---------------------------------------------------------------------------
-# Session Management
-# ---------------------------------------------------------------------------
-@app.post(
-    "/api/session/{session_id}/reset",
+@router.post(
+    "/session/{session_id}/reset",
     response_model=MessageSchema,
     tags=["Chat"],
     summary="Reset conversation memory for a session",
 )
-async def reset_session(session_id: Annotated[str, Path(pattern=SESSION_ID_PATTERN)]):
+async def reset_session(session_id: Annotated[str, Path(pattern=SESSION_ID_PATTERN)], services: ServicesDep):
     """Clears the multi-turn conversation history for the given session ID."""
-    engine = get_chat_engine()
-    engine.session_manager.clear_session(session_id)
+    services.chat_engine.session_manager.clear_session(session_id)
     return MessageSchema(message=f"Session '{session_id}' memory has been cleared.")
 
 
 # ---------------------------------------------------------------------------
-# Static File Serving (Frontend)
+# App factory
 # ---------------------------------------------------------------------------
-static_dir = os.path.join(os.path.dirname(__file__), "static")
-if os.path.isdir(static_dir):
-    app.mount("/static", StaticFiles(directory=static_dir), name="static")
+async def rag_error_handler(request: Request, exc: RAGError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
-    @app.get("/", include_in_schema=False)
-    async def serve_frontend():
-        return FileResponse(os.path.join(static_dir, "index.html"))
+
+def create_app(
+    settings: Settings | None = None,
+    embedder: Embedder | None = None,
+    llm_client: LLMClient | None = None,
+) -> FastAPI:
+    """
+    Builds the app. Heavy components are created at startup (lifespan), so
+    importing this module stays cheap. Pass `embedder` / `llm_client` to
+    replace the real API clients, e.g. with fakes in tests.
+    """
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        log.info("Starting up: loading embedder, vector store, and chat engine...")
+        app.state.services = build_services(settings, embedder=embedder, llm_client=llm_client)
+        log.info("Application ready.")
+        yield
+        log.info("Shutting down.")
+
+    # No CORS middleware: the frontend is served from this same origin, so
+    # other websites have no reason to call this API from a browser.
+    app = FastAPI(
+        title="Multi-PDF Conversational RAG API",
+        description=(
+            "Upload multiple PDFs, index them into ChromaDB, and chat with them "
+            "using OpenRouter free LLMs with BYOK (Bring Your Own Key) support. "
+            "Documents belong to a workspace, sent in the `X-Workspace-ID` header."
+        ),
+        version="1.2.0",
+        lifespan=lifespan,
+    )
+    app.add_exception_handler(RAGError, rag_error_handler)
+    app.include_router(router)
+
+    if os.path.isdir(STATIC_DIR):
+        app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+        @app.get("/", include_in_schema=False)
+        async def serve_frontend():
+            return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+    return app
+
+
+app = create_app()

@@ -1,10 +1,11 @@
 import json
-import pymupdf
-from pathlib import Path
 from dataclasses import asdict
+from pathlib import Path
 
-from src.models import Page
+import pymupdf
+
 from config.logger import get_logger
+from src.models import Page
 
 log = get_logger(__name__)
 
@@ -44,9 +45,7 @@ def extract_text_from_pdf(
     pages = []
     for page_num, page in enumerate(doc):
         text = page.get_text()
-        pages.append(
-            Page(page_number=page_num + 1, text=text, source=doc_name)
-        )
+        pages.append(Page(page_number=page_num + 1, text=text, source=doc_name))
 
     doc.close()
     log.info(f"Extracted {len(pages)} pages from {doc_name}")

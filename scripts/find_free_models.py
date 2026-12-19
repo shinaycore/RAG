@@ -1,5 +1,7 @@
 import asyncio
+
 import httpx
+
 
 async def get_free_models():
     async with httpx.AsyncClient() as client:
@@ -13,11 +15,11 @@ async def get_free_models():
             prompt_price = float(pricing.get("prompt", 1.0))
             if ":free" in m_id or prompt_price == 0.0:
                 free_models.append(m_id)
-        
+
         print(f"Found {len(free_models)} free models:")
         for fm in sorted(free_models)[:25]:
             print(f"  - {fm}")
 
+
 if __name__ == "__main__":
     asyncio.run(get_free_models())
-

@@ -1,9 +1,11 @@
-import os
 import asyncio
+import os
+
 import httpx
 from dotenv import load_dotenv
 
 load_dotenv()
+
 
 async def test_models():
     api_key = os.getenv("OPENROUTER_API_KEY")
@@ -15,14 +17,14 @@ async def test_models():
         "qwen/qwen-2.5-72b-instruct:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
     ]
-    
+
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
         "HTTP-Referer": "http://localhost:8000",
         "X-Title": "Multi-PDF-RAG",
     }
-    
+
     async with httpx.AsyncClient(timeout=30.0) as client:
         for model in models_to_test:
             print(f"\nTesting model: {model}...")
@@ -32,7 +34,9 @@ async def test_models():
                 "max_tokens": 50,
             }
             try:
-                r = await client.post("https://openrouter.ai/api/v1/chat/completions", headers=headers, json=payload)
+                r = await client.post(
+                    "https://openrouter.ai/api/v1/chat/completions", headers=headers, json=payload
+                )
                 print(f"Status: {r.status_code}")
                 if r.status_code == 200:
                     data = r.json()
@@ -46,6 +50,6 @@ async def test_models():
             except Exception as e:
                 print(f"Exception: {e}")
 
+
 if __name__ == "__main__":
     asyncio.run(test_models())
-

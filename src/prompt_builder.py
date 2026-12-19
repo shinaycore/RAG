@@ -41,11 +41,7 @@ class PromptBuilder:
             score_str = f" | Relevance: {score:.1%}" if score is not None else ""
             text = chunk.get("text", "").strip()
 
-            block = (
-                f"--- [EXCERPT {i}] ---\n"
-                f"Source: {source} (Page {page}{score_str})\n"
-                f"Content:\n{text}\n"
-            )
+            block = f"--- [EXCERPT {i}] ---\nSource: {source} (Page {page}{score_str})\nContent:\n{text}\n"
             blocks.append(block)
 
         return "\n".join(blocks)
@@ -62,18 +58,13 @@ class PromptBuilder:
         context_str = self.format_context_blocks(retrieved_chunks)
         system_content = SYSTEM_INSTRUCTION_TEMPLATE.format(context_blocks=context_str)
 
-        messages: list[dict[str, str]] = [
-            {"role": "system", "content": system_content}
-        ]
+        messages: list[dict[str, str]] = [{"role": "system", "content": system_content}]
 
         # Append previous conversation history (excluding previous system prompts)
         if chat_history:
             for msg in chat_history:
                 if msg.get("role") in ("user", "assistant"):
-                    messages.append({
-                        "role": msg["role"],
-                        "content": msg["content"]
-                    })
+                    messages.append({"role": msg["role"], "content": msg["content"]})
 
         # Append current user question
         messages.append({"role": "user", "content": query})

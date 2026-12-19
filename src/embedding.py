@@ -15,14 +15,18 @@ class Embedder:
         self,
         model_name: str | None = None,
         batch_size: int = 32,
+        token: str | None = None,
     ):
         settings = get_settings()
         self.model_name = model_name or settings.embedding_model
         self.batch_size = batch_size
+        token = settings.hf_token if token is None else token
         # Without a token the HF Inference API is heavily rate-limited.
-        self._client = InferenceClient(token=settings.hf_token or None)
+        self._client = InferenceClient(token=token or None)
 
-        log.info(f"Embedder initialized (model={self.model_name}, batch_size={batch_size}, backend=HF Inference API)")
+        log.info(
+            f"Embedder initialized (model={self.model_name}, batch_size={batch_size}, backend=HF Inference API)"
+        )
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         """
@@ -30,10 +34,7 @@ class Embedder:
         """
         if not texts:
             return []
-        embeddings = [
-            self._client.feature_extraction(text, model=self.model_name).tolist()
-            for text in texts
-        ]
+        embeddings = [self._client.feature_extraction(text, model=self.model_name).tolist() for text in texts]
         return embeddings
 
     def embed_chunks(self, chunks: list[Chunk]) -> list[list[float]]:
@@ -75,7 +76,7 @@ def save_embeddings_to_json(
 
     records = [
         {"chunk_id": chunk.chunk_id, "embedding": embedding}
-        for chunk, embedding in zip(chunks, embeddings)
+        for chunk, embedding in zip(chunks, embeddings, strict=True)
     ]
 
     with open(output_file, "w", encoding="utf-8") as f:

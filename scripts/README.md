@@ -1,7 +1,7 @@
 # Manual scripts
 
 These call the live Hugging Face and OpenRouter APIs, or read an existing local
-database, so they are not part of the automated test suite in `test/`.
+database, so they are not part of the automated test suite in `tests/`.
 Run them from the project root as modules, for example:
 
 ```bash

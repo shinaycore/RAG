@@ -3,13 +3,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
+from config.logger import get_logger
+from src.chunker import TextChunker, save_chunks_to_json
 from src.config import get_settings
+from src.embedding import Embedder, save_embeddings_to_json
 from src.text_extractor import extract_text_from_pdf, save_pages_to_json
 from src.text_preprocessing import TextPreprocessor
-from src.chunker import TextChunker, save_chunks_to_json
-from src.embedding import Embedder, save_embeddings_to_json
 from src.vector_store import VectorStore
-from config.logger import get_logger
 
 log = get_logger(__name__)
 
@@ -199,4 +199,3 @@ class IngestionPipeline:
     def clear_all(self) -> None:
         """Clears all indexed documents from the vector store."""
         self.vector_store.clear()
-

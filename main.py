@@ -1,8 +1,9 @@
 from pathlib import Path
+
 import pymupdf
 
-from src.pipeline import IngestionPipeline
 from config.logger import get_logger
+from src.pipeline import IngestionPipeline
 
 log = get_logger(__name__)
 
@@ -58,7 +59,9 @@ def main():
     results = pipeline.ingest_multiple_pdfs(pdf_files, overwrite=False)
 
     for res in results:
-        log.info(f"Result for source '{res.source}': Status={res.status}, Pages={res.pages_count}, Chunks={res.chunks_count}, Time={res.duration_seconds}s")
+        log.info(
+            f"Result for source '{res.source}': Status={res.status}, Pages={res.pages_count}, Chunks={res.chunks_count}, Time={res.duration_seconds}s"
+        )
 
     # Display database collection stats
     stats = pipeline.get_stats()

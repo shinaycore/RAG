@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.12 is the minimum supported version; 3.14 is what the Docker image runs.
+        python-version: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - run: uv sync --frozen
+      # The tests fake every external API, so no secrets are needed.
+      - run: uv run pytest --cov --cov-report=term --cov-fail-under=80
+
+  docker:
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build -t rag:ci .
+      - name: Start the container and check it responds
+        run: |
+          docker run -d --name app -p 8000:10000 -e PORT=10000 rag:ci
+          for i in $(seq 1 60); do curl -fs localhost:8000/api/health && break; sleep 1; done
+          echo
+          curl -fs localhost:8000/api/health | grep -q '"status":"healthy"'
+          curl -fs localhost:8000/ | grep -qi '<html'
+          # Document routes are wired and still demand a workspace id.
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/api/documents)" = "400"
+      - if: failure()
+        run: docker logs app

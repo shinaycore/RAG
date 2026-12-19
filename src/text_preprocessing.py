@@ -1,10 +1,11 @@
 import re
-
-from src.models import Page
 from dataclasses import replace
 
 from config.logger import get_logger
+from src.models import Page
+
 log = get_logger(__name__)
+
 
 class TextPreprocessor:
     """

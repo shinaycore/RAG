@@ -1,8 +1,9 @@
+from config.logger import get_logger
 from src.embedding import Embedder
 from src.vector_store import VectorStore
-from config.logger import get_logger
 
 log = get_logger(__name__)
+
 
 def test_retrieval():
     embedder = Embedder()
@@ -19,6 +20,6 @@ def test_retrieval():
         log.info(f"[{idx}] Score: {r['score']:.4f} | Source: {r['source']} (Page {r['page_number']})")
         log.info(f"    Text: {r['text'][:150]}...")
 
+
 if __name__ == "__main__":
     test_retrieval()
-

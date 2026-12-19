@@ -1,5 +1,5 @@
-from src.vector_store import VectorStore
 from src.embedding import Embedder
+from src.vector_store import VectorStore
 
 embedder = Embedder()
 vs = VectorStore()
@@ -11,6 +11,5 @@ results = vs.search(q_emb, n_results=5, filter_source="self_attention.pdf")
 print("Targeted search in self_attention.pdf:")
 for r in results:
     print(f"Page {r['page_number']} (Score: {r['score']:.4f}):")
-    print(r['text'][:200])
+    print(r["text"][:200])
     print("-" * 40)
-
