@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from conftest import FakeEmbedder, fake_vector
-from src.chat_engine import ChatEngine, SessionManager
+from src.chat_engine import ChatEngine, SessionManager, interleave
 from src.models import Chunk
 from src.prompt_builder import PromptBuilder
 from src.vector_store import VectorStore
@@ -110,3 +110,35 @@ async def test_long_chunks_are_shortened_in_source_previews(tmp_path):
     response = await engine.query("attention", "s1", api_key="k", similarity_threshold=0)
     assert len(response.sources[0].text_preview) == 203
     assert response.sources[0].text_preview.endswith("...")
+
+
+def test_interleave_alternates_and_skips_repeats():
+    a = [{"chunk_id": i} for i in ("a1", "shared", "a3")]
+    b = [{"chunk_id": i} for i in ("b1", "shared", "b3")]
+    assert [r["chunk_id"] for r in interleave([a, b], 10)] == ["a1", "b1", "shared", "a3", "b3"]
+    assert [r["chunk_id"] for r in interleave([a, b], 3)] == ["a1", "b1", "shared"]
+    assert interleave([a], 2) == a[:2]
+    assert interleave([], 5) == []
+
+
+async def test_follow_ups_are_also_searched_with_the_previous_question(engine):
+    await engine.query("What does the Transformer use?", "s1", api_key="k", similarity_threshold=0)
+    assert engine.embedder.queries_embedded == ["What does the Transformer use?"]
+
+    engine.embedder.queries_embedded.clear()
+    await engine.query("And why?", "s1", api_key="k", similarity_threshold=0)
+    assert engine.embedder.queries_embedded == ["And why?", "What does the Transformer use? And why?"]
+
+
+async def test_previous_question_can_be_turned_off(engine, monkeypatch):
+    monkeypatch.setenv("USE_PREVIOUS_QUESTION", "false")
+    from src.config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        await engine.query("First?", "s1", api_key="k", similarity_threshold=0)
+        await engine.query("Second?", "s1", api_key="k", similarity_threshold=0)
+        assert engine.embedder.queries_embedded == ["First?", "Second?"]
+    finally:
+        monkeypatch.delenv("USE_PREVIOUS_QUESTION")
+        get_settings.cache_clear()

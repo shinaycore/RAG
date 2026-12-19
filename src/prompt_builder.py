@@ -36,7 +36,9 @@ class PromptBuilder:
         blocks = []
         for i, chunk in enumerate(retrieved_chunks, 1):
             source = chunk.get("source", "Unknown")
-            page = chunk.get("page_number", "?")
+            first = chunk.get("page_number", "?")
+            last = chunk.get("page_end", first)
+            page = first if last == first else f"{first}-{last}"
             score = chunk.get("score")
             score_str = f" | Relevance: {score:.1%}" if score is not None else ""
             text = chunk.get("text", "").strip()

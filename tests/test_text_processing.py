@@ -94,3 +94,56 @@ def test_blank_pdf_page_yields_no_text():
     doc.new_page()
     pages = extract_text_from_pdf(doc.tobytes())
     assert pages[0].text.strip() == ""
+
+
+# --- chunks across pages -------------------------------------------------------------
+
+
+def test_across_pages_keeps_a_paragraph_that_continues_on_the_next_page_together():
+    pages = [
+        Page(page_number=1, text="Intro text. The method works by first encoding the", source="a.pdf"),
+        Page(page_number=2, text="query and then searching the index for neighbours.", source="a.pdf"),
+    ]
+    [chunk] = TextChunker(chunk_size=100, across_pages=True).chunk_pages(pages)
+    assert "encoding the" in chunk.text and "query and then" in chunk.text
+    assert (chunk.page_number, chunk.page_end) == (1, 2)
+
+    # Split page by page, each half is a tiny fragment and is dropped entirely.
+    assert TextChunker(chunk_size=100, across_pages=False).chunk_pages(pages) == []
+    per_page = TextChunker(chunk_size=100, across_pages=False).chunk_pages(pages, min_chunk_tokens=1)
+    assert [c.page_number for c in per_page] == [1, 2]
+
+
+def test_across_pages_page_ranges_match_the_text():
+    pages = [
+        Page(page_number=n, text=f"Page {n} marker. " + LONG_TEXT[:600], source="a.pdf") for n in (1, 2, 3)
+    ]
+    chunks = TextChunker(chunk_size=60, across_pages=True).chunk_pages(pages)
+    assert {c.page_number for c in chunks} == {1, 2, 3}
+    for c in chunks:
+        last = c.page_end or c.page_number
+        for n in (1, 2, 3):
+            if f"Page {n} marker" in c.text:
+                assert c.page_number <= n <= last
+
+
+def test_across_pages_never_mixes_documents():
+    pages = [Page(page_number=1, text=LONG_TEXT[:300], source=s) for s in ("a.pdf", "b.pdf")]
+    chunks = TextChunker(chunk_size=200, across_pages=True).chunk_pages(pages)
+    assert sorted(c.source for c in chunks) == ["a.pdf", "b.pdf"]
+
+
+def test_across_pages_page_ranges_stay_correct_with_overlap():
+    # LangChain's own start offsets are -1 for many overlapping chunks, which
+    # used to label them with the document's last page.
+    pages = [
+        Page(page_number=n, text=f"Page {n} marker. " + LONG_TEXT[:900], source="a.pdf") for n in range(1, 6)
+    ]
+    chunks = TextChunker(chunk_size=80, chunk_overlap=30, across_pages=True).chunk_pages(pages)
+    full = "\n\n".join(p.text for p in pages)
+    for c in chunks:
+        assert c.text in full
+        for n in range(1, 6):
+            if f"Page {n} marker" in c.text:
+                assert c.page_number <= n <= (c.page_end or c.page_number)
+    assert [c.page_number for c in chunks] == sorted(c.page_number for c in chunks)

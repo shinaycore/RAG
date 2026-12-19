@@ -20,3 +20,4 @@ PRODUCT.md
 .pytest_cache
 .ruff_cache
 .coverage
+eval/docs/

@@ -36,6 +36,8 @@ class FakeEmbedder(Embedder):
     def __init__(self, query_delay: float = 0.0):
         self.model_name = "fake"
         self.batch_size = 32
+        self.query_prefix = ""
+        self.queries_embedded: list[str] = []
         self.query_delay = query_delay
         self.texts_embedded = 0
 
@@ -43,10 +45,11 @@ class FakeEmbedder(Embedder):
         self.texts_embedded += len(texts)
         return [fake_vector(t) for t in texts]
 
-    def embed_query(self, query):
+    def embed_queries(self, queries):
         if self.query_delay:
             time.sleep(self.query_delay)
-        return fake_vector(query)
+        self.queries_embedded += queries
+        return [fake_vector(q) for q in queries]
 
 
 def make_pdf(pages: list[str]) -> bytes:
@@ -58,14 +61,23 @@ def make_pdf(pages: list[str]) -> bytes:
     return data
 
 
-TRANSFORMER_PDF = make_pdf(
-    [
-        "The Transformer relies entirely on self attention to compute representations\n"
-        "of its input and output without recurrence or convolution layers at all.",
-        "Multi head attention lets the model attend to information from different\n"
-        "representation subspaces at different positions in the sequence.",
-    ]
-)
+TRANSFORMER_PAGES = [
+    "The Transformer relies entirely on self attention to compute representations\n"
+    "of its input and output without recurrence or convolution layers at all.",
+    "Multi head attention lets the model attend to information from different\n"
+    "representation subspaces at different positions in the sequence.",
+]
+
+
+def transformer_pdf(variant: str = "") -> bytes:
+    """The test paper; a different `variant` gives different file bytes (uploads are de-duplicated by content)."""
+    pages = list(TRANSFORMER_PAGES)
+    if variant:
+        pages[-1] += f"\nCopy {variant}."
+    return make_pdf(pages)
+
+
+TRANSFORMER_PDF = transformer_pdf()
 
 
 @pytest.fixture

@@ -29,9 +29,12 @@ class VectorStore:
 
         log.info(f"VectorStore initialized (collection={collection_name}, path={persist_directory})")
 
-    def add_chunks(self, chunks: list[Chunk], embeddings: list[list[float]]) -> None:
+    def add_chunks(
+        self, chunks: list[Chunk], embeddings: list[list[float]], content_hash: str | None = None
+    ) -> None:
         """
-        Adds chunks and their embeddings to the vector store.
+        Adds chunks and their embeddings to the vector store. `content_hash`
+        (the file's SHA-256) is stored with each chunk to find duplicate files.
         """
         if not chunks:
             log.warning("No chunks to add to vector store")
@@ -41,7 +44,16 @@ class VectorStore:
 
         ids = [chunk.chunk_id for chunk in chunks]
         documents = [chunk.text for chunk in chunks]
-        metadatas = [{"page_number": chunk.page_number, "source": chunk.source} for chunk in chunks]
+        # Chroma metadata cannot hold None, so single-page chunks store page_end = page_number.
+        metadatas = [
+            {
+                "page_number": chunk.page_number,
+                "page_end": chunk.page_end or chunk.page_number,
+                "source": chunk.source,
+                **({"content_hash": content_hash} if content_hash else {}),
+            }
+            for chunk in chunks
+        ]
 
         self._collection.upsert(
             ids=ids,
@@ -88,12 +100,22 @@ class VectorStore:
                         "text": docs[i] if i < len(docs) else "",
                         "source": meta.get("source", "unknown"),
                         "page_number": meta.get("page_number", 1),
+                        "page_end": meta.get("page_end", meta.get("page_number", 1)),
                         "distance": dist,
                         "score": score,
                     }
                 )
 
         return formatted_results
+
+    def has_source(self, source_name: str) -> bool:
+        """True if a document with this name is indexed. Reads one row, not the whole collection."""
+        return bool(self._collection.get(where={"source": source_name}, limit=1, include=[])["ids"])
+
+    def find_by_hash(self, content_hash: str) -> str | None:
+        """Name of an indexed document with this file hash, if there is one."""
+        found = self._collection.get(where={"content_hash": content_hash}, limit=1, include=["metadatas"])
+        return found["metadatas"][0]["source"] if found["ids"] else None
 
     def get_indexed_sources(self) -> list[str]:
         """

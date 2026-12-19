@@ -59,9 +59,18 @@ def build_services(
     )
     # Store outside any workspace; the API always passes a workspace store.
     default_store = VectorStore(persist_directory=settings.chroma_db_path, client=workspaces.client)
-    embedder = embedder or Embedder(model_name=settings.embedding_model, token=settings.hf_token)
+    embedder = embedder or Embedder(
+        model_name=settings.embedding_model,
+        batch_size=settings.embedding_batch_size,
+        token=settings.hf_token,
+        query_prefix=settings.embedding_query_prefix,
+    )
     pipeline = IngestionPipeline(
-        chunker=TextChunker(chunk_size=settings.chunk_size, chunk_overlap=settings.chunk_overlap),
+        chunker=TextChunker(
+            chunk_size=settings.chunk_size,
+            chunk_overlap=settings.chunk_overlap,
+            across_pages=settings.chunk_across_pages,
+        ),
         embedder=embedder,
         vector_store=default_store,
         max_pages=settings.max_pdf_pages,
@@ -106,6 +115,7 @@ class ChatRequest(BaseModel):
 class CitationSourceSchema(BaseModel):
     source: str
     page_number: int
+    page_end: int
     score: float | None
     text_preview: str
 
@@ -312,6 +322,7 @@ async def chat(request: ChatRequest, services: ServicesDep):
             CitationSourceSchema(
                 source=s.source,
                 page_number=s.page_number,
+                page_end=s.page_end,
                 score=s.score,
                 text_preview=s.text_preview,
             )

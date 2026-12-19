@@ -32,6 +32,11 @@ dev = [
     "ruff>=0.8",
 ]
 
+# Retrieval evaluation only (eval/); not installed in the Docker image.
+eval = [
+    "fastembed>=0.10",
+]
+
 [tool.uv]
 # An application, not a library: install dependencies only.
 package = false

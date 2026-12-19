@@ -16,6 +16,7 @@ log = get_logger(__name__)
 class CitationSource:
     source: str
     page_number: int
+    page_end: int
     score: float | None
     text_preview: str
 
@@ -56,6 +57,18 @@ class SessionManager:
         if session_id in self._sessions:
             del self._sessions[session_id]
             log.info(f"Cleared session history for: {session_id}")
+
+
+def interleave(result_lists: list[list[dict[str, Any]]], limit: int) -> list[dict[str, Any]]:
+    """Takes results from each list in turn (1st of each, then 2nd of each, ...), skipping repeats."""
+    seen: set[str] = set()
+    merged: list[dict[str, Any]] = []
+    for rank in range(max((len(r) for r in result_lists), default=0)):
+        for results in result_lists:
+            if rank < len(results) and results[rank]["chunk_id"] not in seen:
+                seen.add(results[rank]["chunk_id"])
+                merged.append(results[rank])
+    return merged[:limit]
 
 
 class ChatEngine:
@@ -106,17 +119,29 @@ class ChatEngine:
         if similarity_threshold is None:
             similarity_threshold = settings.similarity_threshold
 
-        # 1. Embed query. Embedding and search are blocking calls, so they run
-        #    in a worker thread to keep the event loop free for other requests.
-        query_embedding = await asyncio.to_thread(self.embedder.embed_query, user_query)
+        history = self.session_manager.get_history(session_id)
 
-        # 2. Retrieve top-k chunks from ChromaDB
-        raw_results = await asyncio.to_thread(
-            store.search,
-            query_embedding=query_embedding,
-            n_results=top_k,
-            filter_source=filter_source,
-        )
+        # 1. Embed the query. A follow-up like "and the decoder?" means little on
+        #    its own, so it is also searched together with the previous question.
+        #    Embedding and search are blocking calls, so they run in a worker
+        #    thread to keep the event loop free for other requests.
+        queries = [user_query]
+        previous = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
+        if previous and settings.use_previous_question:
+            queries.append(f"{previous} {user_query}")
+        embeddings = await asyncio.to_thread(self.embedder.embed_queries, queries)
+
+        # 2. Retrieve top-k chunks for each query and alternate between them.
+        result_lists = [
+            await asyncio.to_thread(
+                store.search,
+                query_embedding=embedding,
+                n_results=top_k,
+                filter_source=filter_source,
+            )
+            for embedding in embeddings
+        ]
+        raw_results = interleave(result_lists, top_k)
 
         # 3. Filter by similarity threshold
         relevant_chunks: list[dict[str, Any]] = []
@@ -126,9 +151,6 @@ class ChatEngine:
                 relevant_chunks.append(res)
 
         log.info(f"Retrieved {len(relevant_chunks)} relevant chunk(s) (threshold >= {similarity_threshold})")
-
-        # 4. Fetch session history
-        history = self.session_manager.get_history(session_id)
 
         # 5. Assemble messages with context and history
         messages = self.prompt_builder.build_messages(
@@ -157,6 +179,7 @@ class ChatEngine:
             CitationSource(
                 source=chunk["source"],
                 page_number=chunk["page_number"],
+                page_end=chunk.get("page_end", chunk["page_number"]),
                 score=round(chunk["score"], 4) if chunk.get("score") is not None else None,
                 text_preview=chunk["text"][:200] + "..." if len(chunk["text"]) > 200 else chunk["text"],
             )

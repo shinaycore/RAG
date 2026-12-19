@@ -14,5 +14,7 @@ class Chunk:
     text: str
     page_number: int
     source: str
+    # Last page the chunk covers, when it continues past `page_number`.
+    page_end: int | None = None
 
     chunk_id: str = field(default_factory=lambda: str(uuid4()))

@@ -15,6 +15,7 @@ from conftest import (
     WS_B,
     FakeEmbedder,
     chat_body,
+    transformer_pdf,
     upload,
     ws,
 )
@@ -58,7 +59,7 @@ def test_workspaces_cannot_see_or_delete_each_others_documents(client):
 
 
 def test_delete_one_and_clear_all_in_own_workspace(client):
-    upload(client, WS_A, [("a.pdf", TRANSFORMER_PDF), ("b.pdf", TRANSFORMER_PDF)])
+    upload(client, WS_A, [("a.pdf", transformer_pdf("a")), ("b.pdf", transformer_pdf("b"))])
     assert client.delete("/api/documents/a.pdf", headers=ws(WS_A)).status_code == 200
     assert list(client.get("/api/documents", headers=ws(WS_A)).json()["documents"]) == ["b.pdf"]
     assert client.delete("/api/documents", headers=ws(WS_A)).status_code == 200
@@ -140,12 +141,15 @@ def test_upload_reports_corrupt_pdfs(client):
 
 def test_workspace_document_limit(make_client):
     client = make_client(max_docs_per_workspace=2)
-    assert upload(client, WS_A, [("a.pdf", TRANSFORMER_PDF), ("b.pdf", TRANSFORMER_PDF)]).status_code == 200
-    assert upload(client, WS_A, [("c.pdf", TRANSFORMER_PDF)]).status_code == 409
+    assert (
+        upload(client, WS_A, [("a.pdf", transformer_pdf("a")), ("b.pdf", transformer_pdf("b"))]).status_code
+        == 200
+    )
+    assert upload(client, WS_A, [("c.pdf", transformer_pdf("c"))]).status_code == 409
     # Re-uploading an existing name does not count as a new document.
-    assert upload(client, WS_A, [("a.pdf", TRANSFORMER_PDF)]).json()[0]["status"] == "skipped"
+    assert upload(client, WS_A, [("a.pdf", transformer_pdf("a"))]).json()[0]["status"] == "skipped"
     # Too many files in one request is rejected before indexing anything.
-    three = [(f"{i}.pdf", TRANSFORMER_PDF) for i in range(3)]
+    three = [(f"{i}.pdf", transformer_pdf(str(i))) for i in range(3)]
     assert upload(client, WS_B, three).status_code == 400
 
 
@@ -196,7 +200,7 @@ def test_chat_answers_from_the_callers_workspace_only(client):
 @respx.mock
 def test_filter_source_restricts_retrieval_to_one_document(client):
     respx.post(OPENROUTER_API_URL).mock(return_value=OK_ANSWER)
-    upload(client, WS_A, [("a.pdf", TRANSFORMER_PDF), ("b.pdf", TRANSFORMER_PDF)])
+    upload(client, WS_A, [("a.pdf", transformer_pdf("a")), ("b.pdf", transformer_pdf("b"))])
     answer = client.post(
         "/api/chat", json=chat_body(api_key="sk-or-test", filter_source="b.pdf", similarity_threshold=0)
     ).json()
@@ -260,3 +264,13 @@ def test_slow_embedding_does_not_block_other_requests(make_client):
 def test_no_cross_origin_access(client):
     response = client.get("/api/health", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in response.headers
+
+
+def test_same_file_under_another_name_is_skipped(client):
+    assert upload(client, WS_A, [("paper.pdf", TRANSFORMER_PDF)]).json()[0]["status"] == "success"
+    [result] = upload(client, WS_A, [("copy.pdf", TRANSFORMER_PDF)]).json()
+    assert result["status"] == "skipped"
+    assert "same content as 'paper.pdf'" in result["error_message"]
+    assert list(client.get("/api/documents", headers=ws(WS_A)).json()["documents"]) == ["paper.pdf"]
+    # Another workspace may hold its own copy.
+    assert upload(client, WS_B, [("copy.pdf", TRANSFORMER_PDF)]).json()[0]["status"] == "success"

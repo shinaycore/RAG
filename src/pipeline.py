@@ -1,3 +1,4 @@
+import hashlib
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,7 +43,9 @@ class IngestionPipeline:
         settings = get_settings()
         self.preprocessor = preprocessor or TextPreprocessor()
         self.chunker = chunker or TextChunker(
-            chunk_size=settings.chunk_size, chunk_overlap=settings.chunk_overlap
+            chunk_size=settings.chunk_size,
+            chunk_overlap=settings.chunk_overlap,
+            across_pages=settings.chunk_across_pages,
         )
         self.embedder = embedder or Embedder()
         self.vector_store = vector_store or VectorStore()
@@ -74,22 +77,28 @@ class IngestionPipeline:
 
         log.info(f"Starting ingestion for: {doc_name}")
 
-        # Check for duplicates if overwrite is False
-        indexed_sources = store.get_indexed_sources()
-        if doc_name in indexed_sources:
-            if not overwrite:
-                log.warning(f"Document '{doc_name}' is already indexed. Skipping.")
-                return IngestionResult(
-                    source=doc_name,
-                    pages_count=0,
-                    chunks_count=0,
-                    status="skipped",
-                    error_message=f"Document '{doc_name}' is already indexed. Use overwrite=True to replace.",
-                    duration_seconds=round(time.time() - start_time, 2),
-                )
-            else:
-                log.info(f"Overwriting existing entries for: {doc_name}")
-                store.delete_source(doc_name)
+        def skipped(message: str) -> IngestionResult:
+            log.warning(f"Skipping '{doc_name}': {message}")
+            return IngestionResult(
+                source=doc_name,
+                pages_count=0,
+                chunks_count=0,
+                status="skipped",
+                error_message=message,
+                duration_seconds=round(time.time() - start_time, 2),
+            )
+
+        # Duplicates: the same name, or the same file content under another name.
+        replacing = store.has_source(doc_name)
+        if replacing and not overwrite:
+            return skipped(f"Document '{doc_name}' is already indexed. Use overwrite=True to replace.")
+        data = source if isinstance(source, bytes) else Path(source).read_bytes()
+        content_hash = hashlib.sha256(data).hexdigest()
+        same_content = store.find_by_hash(content_hash)
+        if same_content and same_content != doc_name:
+            return skipped(
+                f"'{doc_name}' has the same content as '{same_content}', which is already indexed."
+            )
 
         try:
             # 1. Extraction
@@ -136,8 +145,12 @@ class IngestionPipeline:
                 dump_path = Path("data/embedded") / f"{Path(doc_name).stem}_embeddings_{uuid4().hex[:6]}.json"
                 save_embeddings_to_json(chunks, embeddings, dump_path)
 
-            # 5. Vector Store Persistence
-            store.add_chunks(chunks, embeddings)
+            # 5. Vector Store Persistence. An old version is removed only now, so
+            # a failed re-upload leaves it in place.
+            if replacing:
+                log.info(f"Replacing existing entries for: {doc_name}")
+                store.delete_source(doc_name)
+            store.add_chunks(chunks, embeddings, content_hash=content_hash)
 
             duration = round(time.time() - start_time, 2)
             log.info(

@@ -16,7 +16,7 @@ async def test_e2e():
         user_query=question,
         session_id="test_e2e_session",
         top_k=6,
-        similarity_threshold=0.35,
+        similarity_threshold=0.6,
     )
 
     print("\n" + "=" * 50)

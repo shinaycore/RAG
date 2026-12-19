@@ -1,0 +1,10 @@
+{"id": "fu-01", "doc": "attention.pdf", "previous": "How many layers make up the encoder in the original Transformer?", "question": "And how is the decoder different?", "evidence": "The decoder is also composed of a stack"}
+{"id": "fu-02", "doc": "bert.pdf", "previous": "What fraction of input tokens does BERT mask during pre-training?", "question": "Why aren't they always replaced with the mask token?", "evidence": "mismatch between pre-training and fine-tuning"}
+{"id": "fu-03", "doc": "attention.pdf", "previous": "Which optimizer and learning rate schedule were used for training?", "question": "How many warmup steps were used?", "evidence": "warmup_steps = 4000"}
+{"id": "fu-04", "doc": "bert.pdf", "previous": "How many parameters does the large version of BERT have?", "question": "What about the base one?", "evidence": "110M"}
+{"id": "fu-05", "doc": "attention.pdf", "previous": "What BLEU score did the big model reach on English-to-German translation?", "question": "And on English-to-French?", "evidence": "41.8"}
+{"id": "fu-06", "doc": "rag.pdf", "previous": "Which pre-trained sequence-to-sequence model generates the answers?", "question": "How many parameters does it have?", "evidence": "400M parameters"}
+{"id": "fu-07", "doc": "bert.pdf", "previous": "How are sentence pairs constructed for the next sentence prediction task?", "question": "Does removing that task hurt results?", "evidence": "No NSP"}
+{"id": "fu-08", "doc": "rag.pdf", "previous": "How large is the document collection used as non-parametric memory?", "question": "Where do those documents come from?", "evidence": "Wikipedia dump"}
+{"id": "fu-09", "doc": "attention.pdf", "previous": "What regularisation techniques were applied during training?", "question": "What dropout rate did the base model use?", "evidence": "Pdrop = 0.1"}
+{"id": "fu-10", "doc": "rag.pdf", "previous": "What are the two variants of the retrieval-augmented model and how do they differ?", "question": "How are the retrieved documents combined, given there are many of them?", "evidence": "top-k approximation"}

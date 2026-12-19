@@ -1,0 +1,35 @@
+{"id": "att-01", "doc": "attention.pdf", "question": "How many layers make up the encoder in the original Transformer?", "evidence": "stack of N = 6 identical layers"}
+{"id": "att-02", "doc": "attention.pdf", "question": "Why are the query-key dot products divided by the square root of the key dimension?", "evidence": "extremely small gradients"}
+{"id": "att-03", "doc": "attention.pdf", "question": "How many attention heads does the base Transformer use?", "evidence": "h = 8 parallel attention layers"}
+{"id": "att-04", "doc": "attention.pdf", "question": "How does the model encode the position of each token without recurrence?", "evidence": "sine and cosine functions of different frequencies"}
+{"id": "att-05", "doc": "attention.pdf", "question": "Which optimizer and learning rate schedule were used for training?", "evidence": "We used the Adam optimizer"}
+{"id": "att-06", "doc": "attention.pdf", "question": "How long did it take to train the big Transformer and on what hardware?", "evidence": "8 NVIDIA P100 GPUs"}
+{"id": "att-07", "doc": "attention.pdf", "question": "What BLEU score did the big model reach on English-to-German translation?", "evidence": "28.4"}
+{"id": "att-08", "doc": "attention.pdf", "question": "What regularisation techniques were applied during training?", "evidence": "Label Smoothing"}
+{"id": "att-09", "doc": "attention.pdf", "question": "Why is self-attention better than recurrence for learning long-range dependencies?", "evidence": "maximum path length"}
+{"id": "att-10", "doc": "attention.pdf", "question": "Did the Transformer work on tasks other than translation, such as parsing?", "evidence": "English Constituency Parsing"}
+{"id": "bert-01", "doc": "bert.pdf", "question": "What fraction of input tokens does BERT mask during pre-training?", "evidence": "15% of all WordPiece tokens"}
+{"id": "bert-02", "doc": "bert.pdf", "question": "What happens to a token chosen for masking, is it always replaced by the mask symbol?", "evidence": "80% of the time"}
+{"id": "bert-03", "doc": "bert.pdf", "question": "How are sentence pairs constructed for the next sentence prediction task?", "evidence": "50% of the time B is the actual next sentence"}
+{"id": "bert-04", "doc": "bert.pdf", "question": "Which text corpora was BERT pre-trained on?", "evidence": "BooksCorpus (800M words)"}
+{"id": "bert-05", "doc": "bert.pdf", "question": "How many parameters does the large version of BERT have?", "evidence": "340M"}
+{"id": "bert-06", "doc": "bert.pdf", "question": "How are the input embeddings for each token formed?", "evidence": "segment, and position embeddings"}
+{"id": "bert-07", "doc": "bert.pdf", "question": "What batch sizes and learning rates were tried for fine-tuning?", "evidence": "Batch size: 16, 32"}
+{"id": "bert-08", "doc": "bert.pdf", "question": "Can BERT be used without fine-tuning, by extracting fixed features?", "evidence": "Feature-based Approach with BERT"}
+{"id": "bert-09", "doc": "bert.pdf", "question": "How does BERT differ from OpenAI GPT in the direction of context it uses?", "evidence": "left-to-right Transformer"}
+{"id": "bert-10", "doc": "bert.pdf", "question": "How did the number of training steps affect accuracy?", "evidence": "Number of Training Steps"}
+{"id": "rag-01", "doc": "rag.pdf", "question": "What are the two variants of the retrieval-augmented model and how do they differ?", "evidence": "RAG-Sequence Model"}
+{"id": "rag-02", "doc": "rag.pdf", "question": "Which retriever finds the documents that condition the generator?", "evidence": "Dense Passage Retriever"}
+{"id": "rag-03", "doc": "rag.pdf", "question": "Which pre-trained sequence-to-sequence model generates the answers?", "evidence": "BART-large"}
+{"id": "rag-04", "doc": "rag.pdf", "question": "How large is the document collection used as non-parametric memory?", "evidence": "21M documents"}
+{"id": "rag-05", "doc": "rag.pdf", "question": "Can the model's world knowledge be updated without retraining?", "evidence": "hot-swapping"}
+{"id": "rag-06", "doc": "rag.pdf", "question": "How was the model's ability to generate text evaluated outside question answering?", "evidence": "generation abilities in a non-QA setting"}
+{"id": "rag-07", "doc": "rag.pdf", "question": "What does the fact verification task ask the model to decide?", "evidence": "requires classifying whether a natural language claim is supported"}
+{"id": "rag-08", "doc": "rag.pdf", "question": "Which search technique is used to find the top documents quickly?", "evidence": "Maximum Inner Product Search"}
+{"id": "rag-09", "doc": "rag.pdf", "question": "Is the document encoder updated during training?", "evidence": "keep the document encoder"}
+{"id": "rag-10", "doc": "rag.pdf", "question": "What broader societal risks of the approach do the authors discuss?", "evidence": "Broader Impact"}
+{"id": "none-01", "doc": null, "question": "What is the capital city of Australia?", "evidence": null}
+{"id": "none-02", "doc": null, "question": "How do I bake a sourdough loaf at home?", "evidence": null}
+{"id": "none-03", "doc": null, "question": "Who won the 2018 football World Cup?", "evidence": null}
+{"id": "none-04", "doc": null, "question": "What is the recommended dose of ibuprofen for adults?", "evidence": null}
+{"id": "none-05", "doc": null, "question": "How much does a Tesla Model 3 cost?", "evidence": null}
