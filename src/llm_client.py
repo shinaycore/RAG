@@ -1,15 +1,15 @@
-import os
 import re
+
 import httpx
-from dotenv import load_dotenv
+
 from config.logger import get_logger
+from src.config import DEFAULT_CHAT_MODEL, get_settings
 from src.errors import InvalidAPIKeyError, LLMUnavailableError, MissingAPIKeyError
 
-load_dotenv()
 log = get_logger(__name__)
 
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+DEFAULT_MODEL = DEFAULT_CHAT_MODEL
 
 # Free chat models only, so a fallback never bills the user's key.
 # "openrouter/free" routes to whichever free model is available.
@@ -71,12 +71,15 @@ class LLMClient:
     def __init__(
         self,
         default_api_key: str | None = None,
-        default_model: str = DEFAULT_MODEL,
-        timeout: float = 25.0,
+        default_model: str | None = None,
+        timeout: float | None = None,
     ):
-        self.default_api_key = default_api_key or os.getenv("OPENROUTER_API_KEY", "")
-        self.default_model = default_model
-        self.timeout = timeout
+        settings = get_settings()
+        self.default_api_key = default_api_key or settings.openrouter_api_key
+        self.default_model = default_model or settings.openrouter_model
+        self.timeout = timeout or settings.llm_timeout_seconds
+        self.site_url = settings.site_url
+        self.site_name = settings.site_name
 
     async def generate_response(
         self,
@@ -114,8 +117,8 @@ class LLMClient:
         headers = {
             "Authorization": f"Bearer {active_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": os.getenv("SITE_URL", "http://localhost:8000"),
-            "X-Title": os.getenv("SITE_NAME", "Multi-PDF-RAG"),
+            "HTTP-Referer": self.site_url,
+            "X-Title": self.site_name,
         }
 
         last_error = None

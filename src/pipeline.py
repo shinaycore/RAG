@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from src.models import Page, Chunk
+from src.config import get_settings
 from src.text_extractor import extract_text_from_pdf, save_pages_to_json
 from src.text_preprocessing import TextPreprocessor
 from src.chunker import TextChunker, save_chunks_to_json
@@ -37,14 +37,17 @@ class IngestionPipeline:
         embedder: Embedder | None = None,
         vector_store: VectorStore | None = None,
         save_debug_dumps: bool = False,
-        max_pages: int = 200,
+        max_pages: int | None = None,
     ):
+        settings = get_settings()
         self.preprocessor = preprocessor or TextPreprocessor()
-        self.chunker = chunker or TextChunker(chunk_size=300, chunk_overlap=0)
+        self.chunker = chunker or TextChunker(
+            chunk_size=settings.chunk_size, chunk_overlap=settings.chunk_overlap
+        )
         self.embedder = embedder or Embedder()
         self.vector_store = vector_store or VectorStore()
         self.save_debug_dumps = save_debug_dumps
-        self.max_pages = max_pages
+        self.max_pages = max_pages or settings.max_pdf_pages
 
         log.info("IngestionPipeline initialized successfully")
 

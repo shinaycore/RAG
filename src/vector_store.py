@@ -4,6 +4,7 @@ import time
 
 import chromadb
 
+from src.config import get_settings
 from src.models import Chunk
 from config.logger import get_logger
 
@@ -13,10 +14,11 @@ log = get_logger(__name__)
 class VectorStore:
     def __init__(
         self,
-        persist_directory: str = "data/chroma_db",
+        persist_directory: str | None = None,
         collection_name: str = "rag_collection",
         client=None,
     ):
+        persist_directory = persist_directory or get_settings().chroma_db_path
         self.persist_directory = persist_directory
         self.collection_name = collection_name
         self._client = client or chromadb.PersistentClient(path=persist_directory)
@@ -96,15 +98,6 @@ class VectorStore:
 
         return formatted_results
 
-    def query(self, query_embedding: list[float], n_results: int = 5) -> dict:
-        """
-        Raw ChromaDB query method for backward compatibility.
-        """
-        return self._collection.query(
-            query_embeddings=[query_embedding],
-            n_results=n_results,
-        )
-
     def get_indexed_sources(self) -> list[str]:
         """
         Returns a list of unique PDF source filenames currently stored in ChromaDB.
@@ -177,10 +170,13 @@ class WorkspaceStores:
 
     def __init__(
         self,
-        persist_directory: str = "data/chroma_db",
-        ttl_seconds: float = 24 * 3600,
+        persist_directory: str | None = None,
+        ttl_seconds: float | None = None,
         clock=time.monotonic,
     ):
+        settings = get_settings()
+        persist_directory = persist_directory or settings.chroma_db_path
+        ttl_seconds = ttl_seconds or settings.workspace_ttl_hours * 3600
         self.persist_directory = persist_directory
         self.ttl_seconds = ttl_seconds
         self._clock = clock

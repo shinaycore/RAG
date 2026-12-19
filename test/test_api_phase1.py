@@ -55,8 +55,10 @@ TRANSFORMER_PDF = make_pdf(
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    monkeypatch.setattr(app_module, "CHROMA_PATH", str(tmp_path / "chroma"))
+    # Ignore any local .env: no server key, default model, a fresh database.
+    monkeypatch.setattr(app_module.settings, "openrouter_api_key", "")
+    monkeypatch.setattr(app_module.settings, "openrouter_model", DEFAULT_MODEL)
+    monkeypatch.setattr(app_module.settings, "chroma_db_path", str(tmp_path / "chroma"))
     monkeypatch.setattr(Embedder, "embed_texts", lambda self, texts: [fake_vector(t) for t in texts])
     monkeypatch.setattr(Embedder, "embed_query", lambda self, q: fake_vector(q))
     with TestClient(app_module.app) as c:
@@ -160,7 +162,7 @@ def test_html_in_file_names_is_stored_as_plain_data(client):
 
 
 def test_upload_rejects_files_that_are_too_large(client, monkeypatch):
-    monkeypatch.setattr(app_module, "MAX_UPLOAD_BYTES", 1024)
+    monkeypatch.setattr(app_module.settings, "max_upload_mb", 1 / 1024)  # 1 KB
     response = upload(client, WS_A, [("big.pdf", b"%PDF-" + b"0" * 2048)])
     assert response.status_code == 413
     assert "larger than" in response.json()["detail"]
@@ -181,7 +183,7 @@ def test_upload_rejects_pdfs_with_too_many_pages(client, monkeypatch):
 
 
 def test_workspace_document_limit(client, monkeypatch):
-    monkeypatch.setattr(app_module, "MAX_DOCS_PER_WORKSPACE", 2)
+    monkeypatch.setattr(app_module.settings, "max_docs_per_workspace", 2)
     assert upload(client, WS_A, [("a.pdf", TRANSFORMER_PDF), ("b.pdf", TRANSFORMER_PDF)]).status_code == 200
     response = upload(client, WS_A, [("c.pdf", TRANSFORMER_PDF)])
     assert response.status_code == 409

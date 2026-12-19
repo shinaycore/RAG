@@ -2,6 +2,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Any
 
+from src.config import get_settings
 from src.embedding import Embedder
 from src.vector_store import VectorStore
 from src.llm_client import LLMClient
@@ -89,8 +90,8 @@ class ChatEngine:
         session_id: str = "default",
         api_key: str | None = None,
         model: str | None = None,
-        top_k: int = 4,
-        similarity_threshold: float = 0.40,
+        top_k: int | None = None,
+        similarity_threshold: float | None = None,
         filter_source: str | None = None,
         vector_store: VectorStore | None = None,
     ) -> ChatResponse:
@@ -100,6 +101,10 @@ class ChatEngine:
         log.info(f"Processing query: '{user_query}' for session '{session_id}'")
 
         store = vector_store or self.vector_store
+        settings = get_settings()
+        top_k = top_k or settings.top_k
+        if similarity_threshold is None:
+            similarity_threshold = settings.similarity_threshold
 
         # 1. Embed query. Embedding and search are blocking calls, so they run
         #    in a worker thread to keep the event loop free for other requests.

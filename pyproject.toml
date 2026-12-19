@@ -1,11 +1,13 @@
 [project]
 name = "rag-system"
-version = "0.1.0"
-description = ""
+version = "1.1.0"
+description = "Multi-PDF conversational RAG chatbot with citations: FastAPI, ChromaDB and OpenRouter."
 authors = [
     {name = "shinaycore", email = "ayush.mishra79825@gmail.com"}
 ]
-requires-python = ">=3.14,<4.0"
+license = "MIT"
+readme = "README.md"
+requires-python = ">=3.12"
 dependencies = [
     "rich (>=15.0.0,<16.0.0)",
     "langchain-text-splitters (>=1.1.2,<2.0.0)",
@@ -15,17 +17,24 @@ dependencies = [
     "chromadb (>=1.5.9,<2.0.0)",
     "httpx (>=0.28.1,<0.29.0)",
     "python-dotenv (>=1.2.3,<2.0.0)",
+    "pydantic-settings (>=2.6,<3.0)",
     "fastapi (>=0.115.0)",
     "uvicorn[standard] (>=0.52.4,<0.53.0)",
     "python-multipart (>=0.0.20)"
 ]
 
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "respx>=0.22",
+    "ruff>=0.8",
+]
+
 [tool.uv]
+# An application, not a library: install dependencies only.
 package = false
 
-[tool.poetry]
-package-mode = false
-
-[build-system]
-requires = ["poetry-core>=2.0.0,<3.0.0"]
-build-backend = "poetry.core.masonry.api"
+[tool.pytest.ini_options]
+testpaths = ["test"]
+asyncio_mode = "auto"

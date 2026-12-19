@@ -3,4 +3,9 @@ __pycache__/
 **/__pycache__/
 .git/
 .env
-data/chroma_db/
+data/
+test/
+scripts/
+docs/
+*.md
+!README.md

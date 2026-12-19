@@ -12,28 +12,15 @@ from pydantic import BaseModel, Field
 
 from config.logger import get_logger
 from src.chat_engine import ChatEngine
+from src.config import get_settings
 from src.errors import DocumentLimitError, RAGError
 from src.pipeline import IngestionPipeline, IngestionResult
 from src.vector_store import VectorStore, WorkspaceStores, is_valid_workspace_id
 
-try:
-    from dotenv import load_dotenv
-
-    load_dotenv()
-except ImportError:
-    pass
-
 log = get_logger(__name__)
 
-# ---------------------------------------------------------------------------
-# Limits (overridable through environment variables)
-# ---------------------------------------------------------------------------
-MAX_UPLOAD_MB = float(os.getenv("MAX_UPLOAD_MB", "10"))
-MAX_UPLOAD_BYTES = int(MAX_UPLOAD_MB * 1024 * 1024)
-MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "200"))
-MAX_DOCS_PER_WORKSPACE = int(os.getenv("MAX_DOCS_PER_WORKSPACE", "5"))
-WORKSPACE_TTL_HOURS = float(os.getenv("WORKSPACE_TTL_HOURS", "24"))
-CHROMA_PATH = "data/chroma_db"
+# Limits, paths and models come from src/config.py (environment or .env).
+settings = get_settings()
 
 PDF_MAGIC = b"%PDF-"
 SESSION_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
@@ -53,11 +40,11 @@ async def lifespan(app: FastAPI):
     global _pipeline, _chat_engine, _workspaces
     log.info("Starting up: loading embedder, vector store, and chat engine...")
     _workspaces = WorkspaceStores(
-        persist_directory=CHROMA_PATH,
-        ttl_seconds=WORKSPACE_TTL_HOURS * 3600,
+        persist_directory=settings.chroma_db_path,
+        ttl_seconds=settings.workspace_ttl_hours * 3600,
     )
-    default_store = VectorStore(persist_directory=CHROMA_PATH, client=_workspaces.client)
-    _pipeline = IngestionPipeline(vector_store=default_store, max_pages=MAX_PDF_PAGES)
+    default_store = VectorStore(persist_directory=settings.chroma_db_path, client=_workspaces.client)
+    _pipeline = IngestionPipeline(vector_store=default_store, max_pages=settings.max_pdf_pages)
     _chat_engine = ChatEngine(
         embedder=_pipeline.embedder,
         vector_store=default_store,
@@ -98,8 +85,10 @@ class ChatRequest(BaseModel):
     workspace_id: str
     api_key: Optional[str] = None
     model: Optional[str] = Field(default=None, max_length=200)
-    top_k: int = Field(default=6, ge=1, le=20)
-    similarity_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
+    top_k: int = Field(default_factory=lambda: settings.top_k, ge=1, le=20)
+    similarity_threshold: float = Field(
+        default_factory=lambda: settings.similarity_threshold, ge=0.0, le=1.0
+    )
     filter_source: Optional[str] = None
 
 
@@ -190,7 +179,7 @@ async def read_limited(upload: UploadFile, limit: int) -> bytes:
     if len(data) > limit:
         raise HTTPException(
             status_code=413,
-            detail=f"'{safe_filename(upload.filename)}' is larger than {MAX_UPLOAD_MB:g} MB.",
+            detail=f"'{safe_filename(upload.filename)}' is larger than {settings.max_upload_mb:g} MB.",
         )
     return data
 
@@ -230,10 +219,10 @@ async def upload_pdfs(
 
     if not files:
         raise HTTPException(status_code=400, detail="No files provided.")
-    if len(files) > MAX_DOCS_PER_WORKSPACE:
+    if len(files) > settings.max_docs_per_workspace:
         raise HTTPException(
             status_code=400,
-            detail=f"Upload at most {MAX_DOCS_PER_WORKSPACE} files at a time.",
+            detail=f"Upload at most {settings.max_docs_per_workspace} files at a time.",
         )
 
     # Validate every file before indexing any of them.
@@ -245,7 +234,7 @@ async def upload_pdfs(
                 status_code=415,
                 detail=f"'{name}' is not a PDF file. Only PDF uploads are supported.",
             )
-        data = await read_limited(f, MAX_UPLOAD_BYTES)
+        data = await read_limited(f, settings.max_upload_bytes)
         if not data.startswith(PDF_MAGIC):
             raise HTTPException(
                 status_code=415,
@@ -255,9 +244,9 @@ async def upload_pdfs(
 
     indexed = set(await asyncio.to_thread(store.get_indexed_sources))
     new_names = {name for name, _ in uploads} - indexed
-    if len(indexed) + len(new_names) > MAX_DOCS_PER_WORKSPACE:
+    if len(indexed) + len(new_names) > settings.max_docs_per_workspace:
         raise DocumentLimitError(
-            f"A workspace holds at most {MAX_DOCS_PER_WORKSPACE} documents "
+            f"A workspace holds at most {settings.max_docs_per_workspace} documents "
             f"({len(indexed)} already indexed). Remove some first."
         )
 

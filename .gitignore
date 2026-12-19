@@ -13,9 +13,9 @@ assets
 # FILES
 .env
 text.txt
-*.json
-main.py
 chromadb
 
 PRODUCT.md
 
+.pytest_cache
+.ruff_cache

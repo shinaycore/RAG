@@ -1,9 +1,10 @@
 import asyncio
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 from src.models import Chunk
 from src.prompt_builder import PromptBuilder
 from src.chat_engine import ChatEngine, SessionManager
+from src.vector_store import VectorStore
 
 
 def test_prompt_builder():
@@ -45,10 +46,22 @@ def test_session_manager():
     assert len(sm.get_history("s1")) == 0
 
 
-async def test_chat_engine_mock():
-    engine = ChatEngine()
+class FakeEmbedder:
+    """Returns the same vector for every text, so retrieval needs no API calls."""
+
+    def embed_query(self, query):
+        return [1.0, 0.0, 0.0]
+
+
+async def test_chat_engine_mock(tmp_path):
+    store = VectorStore(persist_directory=str(tmp_path / "chroma"))
+    store.add_chunks(
+        [Chunk(text="The Transformer uses multi-head attention.", page_number=3, source="self_attention.pdf")],
+        [[1.0, 0.0, 0.0]],
+    )
+    engine = ChatEngine(embedder=FakeEmbedder(), vector_store=store)
     engine.llm_client.generate_response = AsyncMock(
-        return_value="Multi-head attention allows the model to attend to information from different representation subspaces [Document: self_attention.pdf, Page 3]."
+        return_value="Multi-head attention allows the model to attend to information from different representation subspaces."
     )
 
     response = await engine.query(
@@ -57,10 +70,10 @@ async def test_chat_engine_mock():
         api_key="mock_key",
     )
 
-    assert response.answer is not None
-    assert len(response.sources) > 0
+    assert response.answer.startswith("Multi-head attention")
+    assert [s.source for s in response.sources] == ["self_attention.pdf"]
+    assert response.sources[0].page_number == 3
     assert response.session_id == "test_session"
-    assert "self_attention.pdf" in [s.source for s in response.sources]
 
     # Verify session memory recorded the turn
     history = engine.session_manager.get_history("test_session")
@@ -73,8 +86,6 @@ def run_tests():
     print("✓ test_prompt_builder passed")
     test_session_manager()
     print("✓ test_session_manager passed")
-    asyncio.run(test_chat_engine_mock())
-    print("✓ test_chat_engine_mock passed")
     print("\nAll Step 2 unit and integration tests passed successfully!")
 
 

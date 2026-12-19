@@ -1,16 +1,14 @@
-import os
 import asyncio
-from dotenv import load_dotenv
+
 from rich.console import Console
 from rich.panel import Panel
 from rich.markdown import Markdown
 from rich.prompt import Prompt
 
-from src.chat_engine import ChatEngine
-from src.llm_client import DEFAULT_MODEL
 from config.logger import get_logger
+from src.chat_engine import ChatEngine
+from src.config import get_settings
 
-load_dotenv()
 log = get_logger(__name__)
 console = Console()
 
@@ -19,12 +17,13 @@ async def main():
     console.print(
         Panel.fit(
             "[bold cyan]Multi-PDF Conversational RAG Chatbot[/bold cyan]\n"
-            "[dim]Powered by ChromaDB, Sentence-Transformers & OpenRouter (BYOK)[/dim]",
+            "[dim]Powered by ChromaDB, Hugging Face embeddings & OpenRouter (BYOK)[/dim]",
             border_style="cyan",
         )
     )
 
-    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    settings = get_settings()
+    api_key = settings.openrouter_api_key.strip()
     if not api_key:
         console.print("[yellow]Notice: No OPENROUTER_API_KEY found in .env file.[/yellow]")
         api_key = Prompt.ask("[bold green]Enter your OpenRouter API Key (sk-or-v1-...)[/bold green]", password=True)
@@ -32,7 +31,7 @@ async def main():
             console.print("[red]API Key is required to chat with the LLM. Exiting.[/red]")
             return
 
-    model = DEFAULT_MODEL
+    model = settings.openrouter_model
     engine = ChatEngine()
 
     stats = engine.vector_store.get_stats()
@@ -68,8 +67,6 @@ async def main():
                     session_id=session_id,
                     api_key=api_key,
                     model=model,
-                    top_k=6,
-                    similarity_threshold=0.35,
                 )
 
             # Render Answer

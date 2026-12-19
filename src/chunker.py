@@ -33,27 +33,6 @@ class TextChunker:
         """Counts tokens instead of characters, matching our embedding model's real limit."""
         return len(self._tokenizer.encode(text))
 
-    # def chunk_pages(self, pages: list[Page]) -> list[Chunk]:
-    #     """
-    #     Split pages into chunks while preserving metadata.
-    #     """
-    #     log.info(f"Chunking {len(pages)} pages")
-    #     chunks: list[Chunk] = []
-
-    #     for page in pages:
-    #         split_texts = self._splitter.split_text(page.text)
-
-    #         for split_text in split_texts:
-    #             chunk = Chunk(
-    #                 text=split_text,
-    #                 page_number=page.page_number,
-    #                 source=page.source,
-    #             )
-    #             chunks.append(chunk)
-
-    #     log.info(f"Produced {len(chunks)} chunks from {len(pages)} pages")
-    #     return chunks
-
     def chunk_pages(self, pages: list[Page], min_chunk_tokens: int = 15) -> list[Chunk]:
         log.info(f"Chunking {len(pages)} pages")
         chunks: list[Chunk] = []

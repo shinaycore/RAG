@@ -1,10 +1,11 @@
-from huggingface_hub import InferenceClient
-from pathlib import Path
-from dataclasses import asdict
 import json
+from pathlib import Path
 
-from src.models import Chunk
+from huggingface_hub import InferenceClient
+
 from config.logger import get_logger
+from src.config import get_settings
+from src.models import Chunk
 
 log = get_logger(__name__)
 
@@ -12,14 +13,16 @@ log = get_logger(__name__)
 class Embedder:
     def __init__(
         self,
-        model_name: str = "BAAI/bge-small-en-v1.5",
+        model_name: str | None = None,
         batch_size: int = 32,
     ):
-        self.model_name = model_name
+        settings = get_settings()
+        self.model_name = model_name or settings.embedding_model
         self.batch_size = batch_size
-        self._client = InferenceClient()
+        # Without a token the HF Inference API is heavily rate-limited.
+        self._client = InferenceClient(token=settings.hf_token or None)
 
-        log.info(f"Embedder initialized (model={model_name}, batch_size={batch_size}, backend=HF Inference API)")
+        log.info(f"Embedder initialized (model={self.model_name}, batch_size={batch_size}, backend=HF Inference API)")
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         """
