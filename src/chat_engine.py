@@ -1,4 +1,5 @@
-from dataclasses import dataclass, field
+import asyncio
+from dataclasses import dataclass
 from typing import Any
 
 from src.embedding import Embedder
@@ -91,17 +92,22 @@ class ChatEngine:
         top_k: int = 4,
         similarity_threshold: float = 0.40,
         filter_source: str | None = None,
+        vector_store: VectorStore | None = None,
     ) -> ChatResponse:
         """
         Processes a user question, retrieves relevant context chunks, and generates a grounded response.
         """
         log.info(f"Processing query: '{user_query}' for session '{session_id}'")
 
-        # 1. Embed query
-        query_embedding = self.embedder.embed_query(user_query)
+        store = vector_store or self.vector_store
+
+        # 1. Embed query. Embedding and search are blocking calls, so they run
+        #    in a worker thread to keep the event loop free for other requests.
+        query_embedding = await asyncio.to_thread(self.embedder.embed_query, user_query)
 
         # 2. Retrieve top-k chunks from ChromaDB
-        raw_results = self.vector_store.search(
+        raw_results = await asyncio.to_thread(
+            store.search,
             query_embedding=query_embedding,
             n_results=top_k,
             filter_source=filter_source,

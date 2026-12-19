@@ -90,6 +90,13 @@ The UI will show a sidebar with theme toggling, a PDF upload button, and a chat 
 | `CHROMA_DB_PATH` *(optional)* | Path to the persistent ChromaDB directory. Defaults to `./chroma`. | `/data/chroma` |
 | `HOST` *(optional)* | Host address for FastAPI (defaults to `0.0.0.0`). | `0.0.0.0` |
 | `PORT` *(optional)* | Port FastAPI should listen on (Render injects this). | `8000` |
+| `OPENROUTER_MODEL` *(optional)* | Default chat model. Requests on the server's own key can only use this and the free fallbacks. | `google/gemma-4-31b-it:free` |
+| `MAX_UPLOAD_MB` *(optional)* | Largest PDF accepted, in MB (larger uploads get HTTP 413). | `10` |
+| `MAX_PDF_PAGES` *(optional)* | Most pages per PDF. | `200` |
+| `MAX_DOCS_PER_WORKSPACE` *(optional)* | Most documents one workspace can hold. | `5` |
+| `WORKSPACE_TTL_HOURS` *(optional)* | Workspaces unused for this long are deleted. | `24` |
+
+**Workspaces.** Each browser gets a random workspace ID, sent in the `X-Workspace-ID` header (and as `workspace_id` in chat requests). Documents belong to one workspace, so visitors of a shared deployment cannot see or delete each other's files.
 
 Create a `.env` file in the project root with the required keys:
 ```dotenv

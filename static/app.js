@@ -4,6 +4,7 @@
 const API_BASE = "";           // same origin as FastAPI
 const LS_KEY_API  = "rag_api_key";
 const LS_KEY_SID  = "rag_session_id";
+const LS_KEY_WORKSPACE = "rag_workspace_id";
 const LS_KEY_THEME = "rag_theme";
 const LS_KEY_SIDEBAR_WIDTH = "rag_sidebar_width";
 const LS_KEY_SIDEBAR_COLLAPSED = "rag_sidebar_collapsed";
@@ -14,11 +15,34 @@ const SIDEBAR_MAX_WIDTH = 460;
 //  STATE
 // =============================================
 let sessionId = localStorage.getItem(LS_KEY_SID) || generateSessionId();
+// The workspace owns this browser's documents. It is kept across new chats
+// and sent with every document request, so visitors never see each other's files.
+const workspaceId = getWorkspaceId();
+
+function randomId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
 
 function generateSessionId() {
-  const id = "sess_" + Math.random().toString(36).slice(2, 10);
+  const id = "sess_" + randomId().replaceAll("-", "");
   localStorage.setItem(LS_KEY_SID, id);
   return id;
+}
+
+function getWorkspaceId() {
+  let id = localStorage.getItem(LS_KEY_WORKSPACE);
+  if (!id || !/^[A-Za-z0-9-]{16,64}$/.test(id)) {
+    id = randomId();
+    localStorage.setItem(LS_KEY_WORKSPACE, id);
+  }
+  return id;
+}
+
+function workspaceHeaders(extra = {}) {
+  return { "X-Workspace-ID": workspaceId, ...extra };
 }
 
 function getApiKey() {
@@ -193,8 +217,9 @@ newChatBtn.addEventListener("click", startNewChat);
 // =============================================
 async function loadDocuments() {
   try {
-    const res = await fetch(`${API_BASE}/api/documents`);
+    const res = await fetch(`${API_BASE}/api/documents`, { headers: workspaceHeaders() });
     const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
 
     chunkCount.textContent = `${data.total_chunks} chunks`;
     updateDocumentTopic(data.documents, data.total_documents);
@@ -211,13 +236,20 @@ async function loadDocuments() {
       const li = document.createElement("li");
       li.className = "doc-item";
       li.style.animationDelay = `${Math.min(index, 8) * 35}ms`;
+      // Static markup only; the file name is user input, so it is set as text.
       li.innerHTML = `
         <span class="doc-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3.75h7.4L18.25 7.6v12.65H7z" /><path d="M14 3.75V8h4.25M10 12h5M10 15.5h5" /></svg></span>
-        <span class="doc-name" title="${name}">${name}</span>
-        <span class="doc-chunks">${count} chunks</span>
-        <button class="delete-btn" title="Remove from index" aria-label="Remove ${name}" data-name="${name}">×</button>
+        <span class="doc-name"></span>
+        <span class="doc-chunks"></span>
+        <button class="delete-btn" title="Remove from index">×</button>
       `;
-      li.querySelector(".delete-btn").addEventListener("click", () => deleteDocument(name));
+      const nameEl = li.querySelector(".doc-name");
+      nameEl.textContent = name;
+      nameEl.title = name;
+      li.querySelector(".doc-chunks").textContent = `${count} chunks`;
+      const deleteBtn = li.querySelector(".delete-btn");
+      deleteBtn.setAttribute("aria-label", `Remove ${name}`);
+      deleteBtn.addEventListener("click", () => deleteDocument(name));
       docList.appendChild(li);
       index += 1;
     }
@@ -246,7 +278,10 @@ function updateDocumentTopic(documents, totalDocuments) {
 
 async function deleteDocument(name) {
   if (!confirm(`Remove "${name}" from the index?`)) return;
-  const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(name)}`, { method: "DELETE" });
+  const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+    headers: workspaceHeaders(),
+  });
   if (res.ok) loadDocuments();
 }
 
@@ -299,8 +334,18 @@ async function uploadFiles(files) {
   formData.append("overwrite", "false");
 
   try {
-    const res = await fetch(`${API_BASE}/api/upload`, { method: "POST", body: formData });
+    const res = await fetch(`${API_BASE}/api/upload`, {
+      method: "POST",
+      headers: workspaceHeaders(),
+      body: formData,
+    });
     const results = await res.json();
+    if (!res.ok) {
+      // Limits (size, type, document count) come back as {detail: "..."}.
+      const detail = typeof results.detail === "string" ? results.detail : `HTTP ${res.status}`;
+      showUploadStatusList([{ kind: "failed", text: detail }], "error");
+      return;
+    }
 
     const rows = results.map(r => {
       if (r.status === "success")
@@ -464,6 +509,7 @@ async function sendMessage() {
       body: JSON.stringify({
         query,
         session_id: sessionId,
+        workspace_id: workspaceId,
         api_key: getApiKey() || undefined,
       }),
     });
@@ -473,7 +519,10 @@ async function sendMessage() {
     typingEl.remove();
 
     if (!res.ok) {
-      appendMessage("assistant", `Error ${res.status}: ${data.detail}`, false, true);
+      const detail = Array.isArray(data.detail)
+        ? data.detail.map(d => d.msg).join("; ")
+        : data.detail;
+      appendMessage("assistant", `Error ${res.status}: ${detail}`, false, true);
       return;
     }
 

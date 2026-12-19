@@ -37,12 +37,14 @@ class IngestionPipeline:
         embedder: Embedder | None = None,
         vector_store: VectorStore | None = None,
         save_debug_dumps: bool = False,
+        max_pages: int = 200,
     ):
         self.preprocessor = preprocessor or TextPreprocessor()
         self.chunker = chunker or TextChunker(chunk_size=300, chunk_overlap=0)
         self.embedder = embedder or Embedder()
         self.vector_store = vector_store or VectorStore()
         self.save_debug_dumps = save_debug_dumps
+        self.max_pages = max_pages
 
         log.info("IngestionPipeline initialized successfully")
 
@@ -51,11 +53,14 @@ class IngestionPipeline:
         source: str | Path | bytes,
         filename: str | None = None,
         overwrite: bool = False,
+        vector_store: VectorStore | None = None,
     ) -> IngestionResult:
         """
-        Ingests a single PDF file (either from a path or raw bytes).
+        Ingests a single PDF file (either from a path or raw bytes) into
+        `vector_store`, or the pipeline's default store if none is given.
         """
         start_time = time.time()
+        store = vector_store or self.vector_store
 
         # Determine source identifier name
         if isinstance(source, bytes):
@@ -67,7 +72,7 @@ class IngestionPipeline:
         log.info(f"Starting ingestion for: {doc_name}")
 
         # Check for duplicates if overwrite is False
-        indexed_sources = self.vector_store.get_indexed_sources()
+        indexed_sources = store.get_indexed_sources()
         if doc_name in indexed_sources:
             if not overwrite:
                 log.warning(f"Document '{doc_name}' is already indexed. Skipping.")
@@ -81,11 +86,11 @@ class IngestionPipeline:
                 )
             else:
                 log.info(f"Overwriting existing entries for: {doc_name}")
-                self.vector_store.delete_source(doc_name)
+                store.delete_source(doc_name)
 
         try:
             # 1. Extraction
-            pages = extract_text_from_pdf(source, filename=doc_name)
+            pages = extract_text_from_pdf(source, filename=doc_name, max_pages=self.max_pages)
             if not pages:
                 log.warning(f"No pages extracted from: {doc_name}")
                 return IngestionResult(
@@ -129,7 +134,7 @@ class IngestionPipeline:
                 save_embeddings_to_json(chunks, embeddings, dump_path)
 
             # 5. Vector Store Persistence
-            self.vector_store.add_chunks(chunks, embeddings)
+            store.add_chunks(chunks, embeddings)
 
             duration = round(time.time() - start_time, 2)
             log.info(

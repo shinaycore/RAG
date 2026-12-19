@@ -3,20 +3,20 @@ import re
 import httpx
 from dotenv import load_dotenv
 from config.logger import get_logger
+from src.errors import InvalidAPIKeyError, LLMUnavailableError, MissingAPIKeyError
 
 load_dotenv()
 log = get_logger(__name__)
 
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
-# DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
-DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL", "voyageai/rerank-2.5")
+DEFAULT_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
 
-# Fast, reliable free models on OpenRouter
+# Free chat models only, so a fallback never bills the user's key.
+# "openrouter/free" routes to whichever free model is available.
 FALLBACK_FREE_MODELS = [
-    "openai/gpt-oss-120b",
-    "voyageai/rerank-2.5",
-    "openrouter/free",
     "nvidia/nemotron-3.5-lightning:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "openrouter/free",
 ]
 
 
@@ -92,12 +92,19 @@ class LLMClient:
         """
         active_key = api_key or self.default_api_key
         if not active_key:
-            raise ValueError(
+            raise MissingAPIKeyError(
                 "No OpenRouter API key provided. Please provide a key in the UI "
                 "or set OPENROUTER_API_KEY in your .env file."
             )
 
         requested_model = model or self.default_model
+
+        # On the server's own key, only free models may run: a visitor must not
+        # be able to pick a paid model and bill the owner.
+        allowed_on_server_key = {self.default_model, *FALLBACK_FREE_MODELS}
+        if not api_key and requested_model not in allowed_on_server_key:
+            log.warning(f"Model '{requested_model}' needs the user's own key; using the default.")
+            requested_model = self.default_model
 
         candidate_models = [requested_model]
         for fb in FALLBACK_FREE_MODELS:
@@ -131,7 +138,7 @@ class LLMClient:
                     )
 
                     if response.status_code == 401:
-                        raise PermissionError("Invalid OpenRouter API Key. Please verify your key.")
+                        raise InvalidAPIKeyError("Invalid OpenRouter API key. Please check your key.")
 
                     data = response.json()
 
@@ -157,7 +164,7 @@ class LLMClient:
                     content = clean_llm_output(raw_content)
                     return content
 
-                except PermissionError:
+                except InvalidAPIKeyError:
                     raise
                 except httpx.TimeoutException as e:
                     log.warning(f"Timeout on model '{current_model}'. Trying fallback...")
@@ -169,4 +176,4 @@ class LLMClient:
                     log.warning(f"Error on model '{current_model}': {e}. Trying fallback...")
                     last_error = e
 
-        raise RuntimeError(f"All candidate models failed. Last error: {last_error}")
+        raise LLMUnavailableError(f"All candidate models failed. Last error: {last_error}")

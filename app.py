@@ -1,22 +1,24 @@
-import os
 import asyncio
+import os
+import re
+import unicodedata
 from contextlib import asynccontextmanager
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import FastAPI, UploadFile, File, HTTPException, Form
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, File, Form, Header, HTTPException, Path, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from src.pipeline import IngestionPipeline, IngestionResult
-from src.chat_engine import ChatEngine, SessionManager
 from config.logger import get_logger
-
-load_error = None
+from src.chat_engine import ChatEngine
+from src.errors import DocumentLimitError, RAGError
+from src.pipeline import IngestionPipeline, IngestionResult
+from src.vector_store import VectorStore, WorkspaceStores, is_valid_workspace_id
 
 try:
     from dotenv import load_dotenv
+
     load_dotenv()
 except ImportError:
     pass
@@ -24,21 +26,41 @@ except ImportError:
 log = get_logger(__name__)
 
 # ---------------------------------------------------------------------------
+# Limits (overridable through environment variables)
+# ---------------------------------------------------------------------------
+MAX_UPLOAD_MB = float(os.getenv("MAX_UPLOAD_MB", "10"))
+MAX_UPLOAD_BYTES = int(MAX_UPLOAD_MB * 1024 * 1024)
+MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "200"))
+MAX_DOCS_PER_WORKSPACE = int(os.getenv("MAX_DOCS_PER_WORKSPACE", "5"))
+WORKSPACE_TTL_HOURS = float(os.getenv("WORKSPACE_TTL_HOURS", "24"))
+CHROMA_PATH = "data/chroma_db"
+
+PDF_MAGIC = b"%PDF-"
+SESSION_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
+MAX_FILENAME_CHARS = 120
+
+# ---------------------------------------------------------------------------
 # Shared application-wide singletons (initialized once at startup)
 # ---------------------------------------------------------------------------
 _pipeline: IngestionPipeline | None = None
 _chat_engine: ChatEngine | None = None
+_workspaces: WorkspaceStores | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialize heavy singletons once at startup, release at shutdown."""
-    global _pipeline, _chat_engine
+    global _pipeline, _chat_engine, _workspaces
     log.info("Starting up: loading embedder, vector store, and chat engine...")
-    _pipeline = IngestionPipeline()
+    _workspaces = WorkspaceStores(
+        persist_directory=CHROMA_PATH,
+        ttl_seconds=WORKSPACE_TTL_HOURS * 3600,
+    )
+    default_store = VectorStore(persist_directory=CHROMA_PATH, client=_workspaces.client)
+    _pipeline = IngestionPipeline(vector_store=default_store, max_pages=MAX_PDF_PAGES)
     _chat_engine = ChatEngine(
         embedder=_pipeline.embedder,
-        vector_store=_pipeline.vector_store,
+        vector_store=default_store,
     )
     log.info("Application ready.")
     yield
@@ -48,35 +70,36 @@ async def lifespan(app: FastAPI):
 # ---------------------------------------------------------------------------
 # FastAPI App
 # ---------------------------------------------------------------------------
+# No CORS middleware: the frontend is served from this same origin, so other
+# websites have no reason to call this API from a browser.
 app = FastAPI(
     title="Multi-PDF Conversational RAG API",
     description=(
         "Upload multiple PDFs, index them into ChromaDB, and chat with them "
-        "using OpenRouter free LLMs with BYOK (Bring Your Own Key) support."
+        "using OpenRouter free LLMs with BYOK (Bring Your Own Key) support. "
+        "Documents belong to a workspace, sent in the `X-Workspace-ID` header."
     ),
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+@app.exception_handler(RAGError)
+async def rag_error_handler(request: Request, exc: RAGError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": str(exc)})
 
 
 # ---------------------------------------------------------------------------
 # Pydantic Schemas
 # ---------------------------------------------------------------------------
 class ChatRequest(BaseModel):
-    query: str
-    session_id: str = "default"
+    query: str = Field(min_length=1, max_length=2000)
+    session_id: str = Field(pattern=SESSION_ID_PATTERN)
+    workspace_id: str
     api_key: Optional[str] = None
-    model: Optional[str] = None
-    top_k: int = 6
-    similarity_threshold: float = 0.35
+    model: Optional[str] = Field(default=None, max_length=200)
+    top_k: int = Field(default=6, ge=1, le=20)
+    similarity_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
     filter_source: Optional[str] = None
 
 
@@ -129,18 +152,57 @@ def get_chat_engine() -> ChatEngine:
     return _chat_engine
 
 
+def get_workspace_store(workspace_id: str | None) -> VectorStore:
+    """Returns the caller's own document collection."""
+    if _workspaces is None:
+        raise HTTPException(status_code=503, detail="Vector store not initialized.")
+    if not workspace_id or not is_valid_workspace_id(workspace_id):
+        raise HTTPException(
+            status_code=400,
+            detail="Missing or invalid workspace id (16-64 letters, digits or dashes).",
+        )
+    _workspaces.sweep()
+    return _workspaces.get(workspace_id)
+
+
+WorkspaceHeader = Annotated[str | None, Header(alias="X-Workspace-ID")]
+
+
+def safe_filename(name: str | None) -> str:
+    """
+    Reduces an uploaded file name to a short, printable base name. The name is
+    shown in the UI and stored as metadata, so path parts and control
+    characters are removed.
+    """
+    base = (name or "").replace("\\", "/").rsplit("/", 1)[-1]
+    base = "".join(ch for ch in base if unicodedata.category(ch)[0] != "C")
+    base = re.sub(r"\s+", " ", base).strip()
+    stem, dot, ext = base.rpartition(".")
+    if not dot:
+        stem, ext = base, ""
+    stem = stem[: MAX_FILENAME_CHARS - 4].strip() or "document"
+    return f"{stem}.{ext.lower()}" if ext else stem
+
+
+async def read_limited(upload: UploadFile, limit: int) -> bytes:
+    """Reads at most `limit` bytes; anything larger is rejected with 413."""
+    data = await upload.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(
+            status_code=413,
+            detail=f"'{safe_filename(upload.filename)}' is larger than {MAX_UPLOAD_MB:g} MB.",
+        )
+    return data
+
+
 # ---------------------------------------------------------------------------
 # Health Check
 # ---------------------------------------------------------------------------
 @app.get("/api/health", tags=["System"])
 async def health_check():
-    """Returns service health and current default LLM model."""
+    """Cheap liveness check: it does not touch the vector store."""
     engine = get_chat_engine()
-    return {
-        "status": "healthy",
-        "model": engine.llm_client.default_model,
-        "total_chunks": get_pipeline().vector_store.get_stats()["total_chunks"],
-    }
+    return {"status": "healthy", "model": engine.llm_client.default_model}
 
 
 # ---------------------------------------------------------------------------
@@ -155,37 +217,54 @@ async def health_check():
 async def upload_pdfs(
     files: list[UploadFile] = File(...),
     overwrite: bool = Form(False),
+    workspace_id: WorkspaceHeader = None,
 ):
     """
-    Upload one or more PDF files. Each file is extracted, chunked,
-    embedded, and stored in ChromaDB.
+    Upload one or more PDF files into your workspace. Each file is extracted,
+    chunked, embedded, and stored in ChromaDB.
 
     - **overwrite**: If `true`, re-indexes the document even if it already exists.
     """
     pipeline = get_pipeline()
+    store = get_workspace_store(workspace_id)
 
     if not files:
         raise HTTPException(status_code=400, detail="No files provided.")
+    if len(files) > MAX_DOCS_PER_WORKSPACE:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Upload at most {MAX_DOCS_PER_WORKSPACE} files at a time.",
+        )
 
-    # Validate all uploads are PDFs
+    # Validate every file before indexing any of them.
+    uploads: list[tuple[str, bytes]] = []
     for f in files:
-        if not f.filename.lower().endswith(".pdf"):
+        name = safe_filename(f.filename)
+        if not name.lower().endswith(".pdf"):
             raise HTTPException(
                 status_code=415,
-                detail=f"'{f.filename}' is not a PDF file. Only PDF uploads are supported.",
+                detail=f"'{name}' is not a PDF file. Only PDF uploads are supported.",
             )
+        data = await read_limited(f, MAX_UPLOAD_BYTES)
+        if not data.startswith(PDF_MAGIC):
+            raise HTTPException(
+                status_code=415,
+                detail=f"'{name}' does not look like a PDF (missing %PDF header).",
+            )
+        uploads.append((name, data))
+
+    indexed = set(await asyncio.to_thread(store.get_indexed_sources))
+    new_names = {name for name, _ in uploads} - indexed
+    if len(indexed) + len(new_names) > MAX_DOCS_PER_WORKSPACE:
+        raise DocumentLimitError(
+            f"A workspace holds at most {MAX_DOCS_PER_WORKSPACE} documents "
+            f"({len(indexed)} already indexed). Remove some first."
+        )
 
     results: list[IngestionResult] = []
-
-    # Run ingestion in a thread pool to avoid blocking the event loop
-    loop = asyncio.get_event_loop()
-    for upload_file in files:
-        pdf_bytes = await upload_file.read()
-        result = await loop.run_in_executor(
-            None,
-            lambda b=pdf_bytes, name=upload_file.filename: pipeline.ingest_pdf(
-                b, filename=name, overwrite=overwrite
-            ),
+    for name, data in uploads:
+        result = await asyncio.to_thread(
+            pipeline.ingest_pdf, data, filename=name, overwrite=overwrite, vector_store=store
         )
         results.append(result)
         log.info(
@@ -213,7 +292,7 @@ async def upload_pdfs(
     "/api/chat",
     response_model=ChatResponseSchema,
     tags=["Chat"],
-    summary="Ask a question across all indexed PDFs",
+    summary="Ask a question across the PDFs in your workspace",
 )
 async def chat(request: ChatRequest):
     """
@@ -221,27 +300,27 @@ async def chat(request: ChatRequest):
 
     - **api_key**: Your OpenRouter API key (BYOK). If omitted, falls back to the server `.env` key.
     - **session_id**: A unique string to track multi-turn conversation history.
+    - **workspace_id**: The workspace whose documents are searched.
     - **filter_source**: Optional PDF filename to restrict retrieval to a single document.
     """
     engine = get_chat_engine()
+    store = get_workspace_store(request.workspace_id)
 
     if not request.query.strip():
         raise HTTPException(status_code=400, detail="Query must not be empty.")
 
-    try:
-        response = await engine.query(
-            user_query=request.query,
-            session_id=request.session_id,
-            api_key=request.api_key or None,
-            model=request.model or None,
-            top_k=request.top_k,
-            similarity_threshold=request.similarity_threshold,
-            filter_source=request.filter_source,
-        )
-    except PermissionError as e:
-        raise HTTPException(status_code=401, detail=str(e))
-    except RuntimeError as e:
-        raise HTTPException(status_code=502, detail=str(e))
+    # MissingAPIKeyError, InvalidAPIKeyError and LLMUnavailableError are turned
+    # into 400 / 401 / 502 responses by rag_error_handler.
+    response = await engine.query(
+        user_query=request.query,
+        session_id=request.session_id,
+        api_key=request.api_key or None,
+        model=request.model or None,
+        top_k=request.top_k,
+        similarity_threshold=request.similarity_threshold,
+        filter_source=request.filter_source,
+        vector_store=store,
+    )
 
     return ChatResponseSchema(
         answer=response.answer,
@@ -266,12 +345,12 @@ async def chat(request: ChatRequest):
     "/api/documents",
     response_model=DocumentStatsSchema,
     tags=["Documents"],
-    summary="List all indexed documents and chunk statistics",
+    summary="List the documents in your workspace",
 )
-async def get_documents():
-    """Returns a list of all indexed PDF names and their chunk counts."""
-    pipeline = get_pipeline()
-    stats = pipeline.get_stats()
+async def get_documents(workspace_id: WorkspaceHeader = None):
+    """Returns the PDF names in your workspace and their chunk counts."""
+    store = get_workspace_store(workspace_id)
+    stats = await asyncio.to_thread(store.get_stats)
     return DocumentStatsSchema(**stats)
 
 
@@ -279,22 +358,19 @@ async def get_documents():
     "/api/documents/{filename}",
     response_model=MessageSchema,
     tags=["Documents"],
-    summary="Delete a specific PDF from the index",
+    summary="Delete a PDF from your workspace",
 )
-async def delete_document(filename: str):
+async def delete_document(filename: str, workspace_id: WorkspaceHeader = None):
     """
-    Removes all indexed chunks for the specified PDF filename from ChromaDB.
+    Removes all indexed chunks for the specified PDF from your workspace.
     The filename must match exactly as stored (e.g., `BERT.pdf`).
     """
-    pipeline = get_pipeline()
-    loop = asyncio.get_event_loop()
-    deleted_count = await loop.run_in_executor(
-        None, lambda: pipeline.vector_store.delete_source(filename)
-    )
+    store = get_workspace_store(workspace_id)
+    deleted_count = await asyncio.to_thread(store.delete_source, filename)
     if deleted_count == 0:
         raise HTTPException(
             status_code=404,
-            detail=f"No document named '{filename}' found in the index.",
+            detail=f"No document named '{filename}' found in your workspace.",
         )
     return MessageSchema(message=f"Deleted {deleted_count} chunks for '{filename}'.")
 
@@ -303,14 +379,13 @@ async def delete_document(filename: str):
     "/api/documents",
     response_model=MessageSchema,
     tags=["Documents"],
-    summary="Clear all indexed documents",
+    summary="Clear all documents in your workspace",
 )
-async def clear_all_documents():
-    """⚠️ Permanently deletes ALL indexed documents from ChromaDB."""
-    pipeline = get_pipeline()
-    loop = asyncio.get_event_loop()
-    await loop.run_in_executor(None, pipeline.clear_all)
-    return MessageSchema(message="All documents have been cleared from the index.")
+async def clear_all_documents(workspace_id: WorkspaceHeader = None):
+    """Permanently deletes all documents in your workspace (no one else's)."""
+    store = get_workspace_store(workspace_id)
+    await asyncio.to_thread(store.clear)
+    return MessageSchema(message="All documents in your workspace have been cleared.")
 
 
 # ---------------------------------------------------------------------------
@@ -322,7 +397,7 @@ async def clear_all_documents():
     tags=["Chat"],
     summary="Reset conversation memory for a session",
 )
-async def reset_session(session_id: str):
+async def reset_session(session_id: Annotated[str, Path(pattern=SESSION_ID_PATTERN)]):
     """Clears the multi-turn conversation history for the given session ID."""
     engine = get_chat_engine()
     engine.session_manager.clear_session(session_id)
@@ -339,4 +414,3 @@ if os.path.isdir(static_dir):
     @app.get("/", include_in_schema=False)
     async def serve_frontend():
         return FileResponse(os.path.join(static_dir, "index.html"))
-

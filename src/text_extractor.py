@@ -12,6 +12,7 @@ log = get_logger(__name__)
 def extract_text_from_pdf(
     source: str | Path | bytes,
     filename: str | None = None,
+    max_pages: int | None = None,
 ) -> list[Page]:
     """
     Extracts text from a PDF, page by page.
@@ -34,6 +35,11 @@ def extract_text_from_pdf(
         doc_name = filename or path.name
         log.info(f"Extracting text from PDF file: {path}")
         doc = pymupdf.open(path)
+
+    if max_pages is not None and doc.page_count > max_pages:
+        page_count = doc.page_count
+        doc.close()
+        raise ValueError(f"PDF has {page_count} pages; the limit is {max_pages}.")
 
     pages = []
     for page_num, page in enumerate(doc):

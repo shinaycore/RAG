@@ -7,6 +7,7 @@ from rich.markdown import Markdown
 from rich.prompt import Prompt
 
 from src.chat_engine import ChatEngine
+from src.llm_client import DEFAULT_MODEL
 from config.logger import get_logger
 
 load_dotenv()
@@ -31,7 +32,7 @@ async def main():
             console.print("[red]API Key is required to chat with the LLM. Exiting.[/red]")
             return
 
-    model = os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+    model = DEFAULT_MODEL
     engine = ChatEngine()
 
     stats = engine.vector_store.get_stats()

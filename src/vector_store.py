@@ -1,3 +1,7 @@
+import re
+import threading
+import time
+
 import chromadb
 
 from src.models import Chunk
@@ -11,10 +15,11 @@ class VectorStore:
         self,
         persist_directory: str = "data/chroma_db",
         collection_name: str = "rag_collection",
+        client=None,
     ):
         self.persist_directory = persist_directory
         self.collection_name = collection_name
-        self._client = chromadb.PersistentClient(path=persist_directory)
+        self._client = client or chromadb.PersistentClient(path=persist_directory)
         self._collection = self._client.get_or_create_collection(
             name=collection_name,
             metadata={"hnsw:space": "cosine"},
@@ -152,3 +157,79 @@ class VectorStore:
             metadata={"hnsw:space": "cosine"},
         )
         log.info(f"Cleared all entries from collection: {self.collection_name}")
+
+
+WORKSPACE_ID_PATTERN = re.compile(r"^[A-Za-z0-9-]{16,64}$")
+WORKSPACE_PREFIX = "ws_"
+
+
+def is_valid_workspace_id(workspace_id: str) -> bool:
+    return bool(WORKSPACE_ID_PATTERN.fullmatch(workspace_id or ""))
+
+
+class WorkspaceStores:
+    """
+    One Chroma collection per browser workspace, so visitors of the shared
+    demo cannot see or delete each other's documents.
+
+    Workspaces unused for `ttl_seconds` are deleted, which bounds disk use.
+    """
+
+    def __init__(
+        self,
+        persist_directory: str = "data/chroma_db",
+        ttl_seconds: float = 24 * 3600,
+        clock=time.monotonic,
+    ):
+        self.persist_directory = persist_directory
+        self.ttl_seconds = ttl_seconds
+        self._clock = clock
+        self._client = chromadb.PersistentClient(path=persist_directory)
+        self._last_used: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+        # Workspaces left over from a previous run get a full TTL from now.
+        now = self._clock()
+        for name in self._collection_names():
+            self._last_used[name] = now
+
+    @property
+    def client(self):
+        """The shared Chroma client, for stores outside any workspace (CLI use)."""
+        return self._client
+
+    def _collection_names(self) -> list[str]:
+        names = []
+        for item in self._client.list_collections():
+            name = item if isinstance(item, str) else item.name
+            if name.startswith(WORKSPACE_PREFIX):
+                names.append(name)
+        return names
+
+    def get(self, workspace_id: str) -> VectorStore:
+        if not is_valid_workspace_id(workspace_id):
+            raise ValueError("Invalid workspace id.")
+        name = f"{WORKSPACE_PREFIX}{workspace_id}"
+        with self._lock:
+            self._last_used[name] = self._clock()
+        return VectorStore(
+            persist_directory=self.persist_directory,
+            collection_name=name,
+            client=self._client,
+        )
+
+    def sweep(self) -> int:
+        """Deletes workspaces idle for longer than the TTL. Returns how many."""
+        cutoff = self._clock() - self.ttl_seconds
+        with self._lock:
+            expired = [n for n, t in self._last_used.items() if t < cutoff]
+            for name in expired:
+                del self._last_used[name]
+        for name in expired:
+            try:
+                self._client.delete_collection(name=name)
+            except Exception as exc:  # already gone, or a backend error
+                log.warning(f"Could not delete expired workspace {name}: {exc}")
+        if expired:
+            log.info(f"Deleted {len(expired)} idle workspace(s)")
+        return len(expired)
